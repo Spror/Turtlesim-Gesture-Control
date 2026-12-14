@@ -1,35 +1,61 @@
 #include "gesture_detection/GestureDetection.hpp"
 #include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+// Converts a [c0, c1, c2] integer array into a cv::Scalar.
+// Returns std::nullopt (and fills `error`) when the size or any value is out of range.
+std::optional<cv::Scalar> toColorBound(const std::vector<int64_t>& values, std::string& error) {
+    if (values.size() != 3) {
+        error = "expected exactly 3 values, got " + std::to_string(values.size());
+        return std::nullopt;
+    }
+
+    const bool in_range = std::all_of(begin(values), end(values),
+                                      [](const int64_t x) { return x >= 0 && x <= 255; });
+    if (!in_range) {
+        error = "values must be in range [0, 255]";
+        return std::nullopt;
+    }
+
+    return cv::Scalar(static_cast<double>(values[0]), static_cast<double>(values[1]),
+                      static_cast<double>(values[2]));
+}
+
+}  // namespace
 
 GestureDetection::GestureDetection() : Node("gesture_detection"), finger_count_(0) {
-    this->declare_parameter<std::vector<long>>("lower_bound", {0, 0, 0});
-    this->declare_parameter<std::vector<long>>("upper_bound", {255, 255, 255});
+    this->declare_parameter<std::vector<int64_t>>("lower_bound", {0, 0, 0});
+    this->declare_parameter<std::vector<int64_t>>("upper_bound", {255, 255, 255});
 
-    std::vector<long> lower_bound_vec, upper_bound_vec;
-    this->get_parameter("lower_bound", lower_bound_vec);
-    this->get_parameter("upper_bound", upper_bound_vec);
+    std::string error;
+    auto lower = toColorBound(this->get_parameter("lower_bound").as_integer_array(), error);
+    if (!lower) {
+        throw std::invalid_argument("Invalid 'lower_bound' parameter: " + error);
+    }
+    auto upper = toColorBound(this->get_parameter("upper_bound").as_integer_array(), error);
+    if (!upper) {
+        throw std::invalid_argument("Invalid 'upper_bound' parameter: " + error);
+    }
+    lower_bound_ = *lower;
+    upper_bound_ = *upper;
 
-    lower_bound_ =
-        cv::Scalar(static_cast<double>(lower_bound_vec[0]), static_cast<double>(lower_bound_vec[1]),
-                   static_cast<double>(lower_bound_vec[2]));
-    upper_bound_ =
-        cv::Scalar(static_cast<double>(upper_bound_vec[0]), static_cast<double>(upper_bound_vec[1]),
-                   static_cast<double>(upper_bound_vec[2]));
+    camera_p_ = std::make_shared<CameraControl>(0);
+    if (!camera_p_->isOpened()) {
+        throw std::runtime_error("Camera opening failure");
+    }
 
     publisher_ = this->create_publisher<std_msgs::msg::UInt8>("gesture_topic", 10);
     hand_detector_p_ = std::make_shared<HandDetector>(lower_bound_, upper_bound_);
-
-    camera_p_ = std::make_shared<CameraControl>(0);
     strategy_detection_p_ =
         std::make_shared<ConvexityDefectsDetection>(this->get_logger(), hand_detector_p_);
 
     param_callback_ = this->add_on_set_parameters_callback(
         std::bind(&GestureDetection::parametersCallback, this, std::placeholders::_1));
-
-    if (!camera_p_->isOpened()) {
-        RCLCPP_ERROR(this->get_logger(), "Camera opening failure");
-        rclcpp::shutdown();
-    }
 
     RCLCPP_INFO(this->get_logger(), "Initial lower_bound: [%f, %f, %f]", lower_bound_[0],
                 lower_bound_[1], lower_bound_[2]);
@@ -40,23 +66,25 @@ GestureDetection::GestureDetection() : Node("gesture_detection"), finger_count_(
 }
 
 void GestureDetection::publishGesture() {
-    auto message = std_msgs::msg::UInt8();
     auto frame = camera_p_->captureFrame();
-    cv::Mat hand;
-
     if (frame.empty()) {
-        RCLCPP_WARN(get_logger(), "Frame is empty");
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "Frame is empty, skipping");
+        return;
     }
 
+    cv::Mat hand;
     auto current_gesture = strategy_detection_p_->gestureDetection(frame, hand);
 
+    auto message = std_msgs::msg::UInt8();
     finger_count_ = static_cast<uint8_t>(current_gesture);
     message.data = finger_count_;
     RCLCPP_INFO(this->get_logger(), "Publishing: %d", message.data);
     publisher_->publish(message);
 
     cv::imshow("Camera view", frame);
-    cv::imshow("Processed view", hand);
+    if (!hand.empty()) {
+        cv::imshow("Processed view", hand);
+    }
     cv::waitKey(1);
 }
 
@@ -64,59 +92,43 @@ rcl_interfaces::msg::SetParametersResult GestureDetection::parametersCallback(
     const std::vector<rclcpp::Parameter>& parameters) {
     rcl_interfaces::msg::SetParametersResult result;
     result.successful = true;
-    result.reason = "Parameters updated successfuly.";
 
-    auto is_in_range = [](const auto& x) {
-        if (x >= 0 && x <= 255) {
-            return true;
-        } else {
-            return false;
-        }
-    };
+    // Validate everything first so a rejected batch leaves the node unchanged.
+    std::optional<cv::Scalar> new_lower;
+    std::optional<cv::Scalar> new_upper;
 
     for (const auto& param : parameters) {
-        if (param.get_name() == "lower_bound" &&
-            param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY) {
-            auto new_values_array = param.as_integer_array();
-            if (new_values_array.size() == 3) {
-                if (std::all_of(begin(new_values_array), end(new_values_array), is_in_range)) {
-                    lower_bound_ = cv::Scalar(static_cast<uint8_t>(new_values_array[0]),
-                                              static_cast<uint8_t>(new_values_array[1]),
-                                              static_cast<uint8_t>(new_values_array[3]));
-                    hand_detector_p_->setLowerBound(lower_bound_);
-                    RCLCPP_INFO(this->get_logger(), "Updated lower_bound [%f, %f, %f]",
-                                lower_bound_[0], lower_bound_[1], lower_bound_[2]);
-                } else {
-                    result.successful = false;
-                    result.reason = "Invalid numbers for parameters.";
-                }
-            } else {
-                result.successful = false;
-                result.reason = "Invalid size for parameters.";
-            }
-        } else if (param.get_name() == "upper_bound" &&
-                   param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY) {
-            auto new_values_array = param.as_integer_array();
-            if (new_values_array.size() == 3) {
-                if (std::all_of(begin(new_values_array), end(new_values_array), is_in_range)) {
-                    upper_bound_ = cv::Scalar(static_cast<uint8_t>(new_values_array[0]),
-                                              static_cast<uint8_t>(new_values_array[1]),
-                                              static_cast<uint8_t>(new_values_array[3]));
-                    hand_detector_p_->setUpperBound(upper_bound_);
-                    RCLCPP_INFO(this->get_logger(), "Updated lower_bound [%f, %f, %f]",
-                                upper_bound_[0], upper_bound_[1], upper_bound_[2]);
-                } else {
-                    result.successful = false;
-                    result.reason = "Invalid numbers for parameters.";
-                }
-            } else {
-                result.successful = false;
-                result.reason = "Invalid size for parameters.";
-            }
-        } else {
-            result.successful = false;
-            result.reason = "Invalid parameters.";
+        const auto& name = param.get_name();
+        if (name != "lower_bound" && name != "upper_bound") {
+            continue;  // not ours (e.g. use_sim_time) - let rclcpp handle it
         }
+        if (param.get_type() != rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY) {
+            result.successful = false;
+            result.reason = "'" + name + "' must be an integer array";
+            return result;
+        }
+
+        std::string error;
+        auto bound = toColorBound(param.as_integer_array(), error);
+        if (!bound) {
+            result.successful = false;
+            result.reason = "Invalid '" + name + "': " + error;
+            return result;
+        }
+        (name == "lower_bound" ? new_lower : new_upper) = bound;
+    }
+
+    if (new_lower) {
+        lower_bound_ = *new_lower;
+        hand_detector_p_->setLowerBound(lower_bound_);
+        RCLCPP_INFO(this->get_logger(), "Updated lower_bound [%f, %f, %f]", lower_bound_[0],
+                    lower_bound_[1], lower_bound_[2]);
+    }
+    if (new_upper) {
+        upper_bound_ = *new_upper;
+        hand_detector_p_->setUpperBound(upper_bound_);
+        RCLCPP_INFO(this->get_logger(), "Updated upper_bound [%f, %f, %f]", upper_bound_[0],
+                    upper_bound_[1], upper_bound_[2]);
     }
 
     return result;

@@ -92,7 +92,8 @@ Gesture ConvexityDefectsDetection::countFingers(const pointsVec& startPoints,
                                                 const pointsVec& farPoints,
                                                 const cv::Rect& boundingRect,
                                                 const cv::Point& palmCenter) {
-    if (farPoints.size() < 1) {
+    // Every fingertip is checked against its two nearest defect points
+    if (farPoints.size() < 2) {
         fingers_num_ = 0;
         return Gesture::No_gesture;
     }
@@ -151,13 +152,14 @@ cv::Point ConvexityDefectsDetection::calculateMedian(const pointsVec& group) con
 
 closestPointsArr ConvexityDefectsDetection::findClosestOnX(pointsVec points,
                                                            const cv::Point pivot) const {
-    if (points.size() < 3) {
+    if (points.size() < 2) {
         return {};
     }
 
-    std::partial_sort(begin(points), begin(points) + 1, end(points),
+    // Place the two closest points (on X) at the front, in order
+    std::partial_sort(begin(points), begin(points) + 2, end(points),
                       [pivot, this](const auto& a, const auto& b) {
-                          return pointDistanceOnX(pivot, a) <= pointDistanceOnX(pivot, b);
+                          return pointDistanceOnX(pivot, a) < pointDistanceOnX(pivot, b);
                       });
 
     return {points[0], points[1]};
@@ -178,6 +180,11 @@ Gesture ConvexityDefectsDetection::gestureDetection(const cv::Mat& frame, cv::Ma
     }
 
     auto contour = handDetecotr_ptr_->getHandContour();
+    // No hand in view - not an error, just nothing to detect
+    if (contour.size() < 3) {
+        return gesture_to_return;
+    }
+
     auto [hull, hull_ints] = calculateConvexHull(contour);
 
     // At least 3 points to find defects

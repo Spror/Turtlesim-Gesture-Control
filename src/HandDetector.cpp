@@ -29,6 +29,9 @@ cv::Mat HandDetector::imageProcess(const cv::Mat& frame) const {
 }
 
 cv::Mat HandDetector::extractHand(const cv::Mat& frame) {
+    // Forget the previous frame's hand so a frame without a hand yields an empty contour
+    handContour_.clear();
+
     std::vector<std::vector<cv::Point>> contours;
     cv::findContours(frame, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
 

@@ -1,75 +1,88 @@
-import cv2 
+#!/usr/bin/env python3
+"""
+Interactive YCrCb skin-colour calibration tool.
+
+Move the sliders until only the hand stays visible, then use the values as the
+gesture_detection node's `lower_bound` / `upper_bound` parameters.
+"""
+
+import sys
+
+import cv2
 import dearpygui.dearpygui as dpg
 import numpy as np
 
+SLIDERS = ('Ymin', 'Crmin', 'Cbmin', 'Ymax', 'Crmax', 'Cbmax')
+KERNEL = np.ones((6, 6), np.uint8)
+
+
 def get_slider_values():
-    Y_min = dpg.get_value("Ymin")
-    Cb_min = dpg.get_value("Cbmin")
-    Cr_min = dpg.get_value("Crmin")
-    Y_max = dpg.get_value("Ymax")
-    Cb_max = dpg.get_value("Cbmax")
-    Cr_max = dpg.get_value("Crmax")
-    return (Y_min, Cb_min, Cr_min), (Y_max, Cb_max, Cr_max)
+    """Return ((Y, Cr, Cb) min, (Y, Cr, Cb) max) - same channel order as COLOR_BGR2YCrCb."""
+    values = [dpg.get_value(tag) for tag in SLIDERS]
+    return tuple(values[:3]), tuple(values[3:])
 
-if __name__ == "__main__":
-   
-    dpg.create_context()
-    dpg.create_viewport(title='YCbCr Camera Filter', width=1240, height=480, resizable = False)
 
+def to_texture(frame):
+    """Convert a BGR uint8 frame into the flat RGB float32 buffer Dear PyGui expects."""
+    rgb = np.flip(frame, 2).ravel()
+    return np.asarray(rgb, dtype=np.float32) / 255.0
+
+
+def main():
     cap = cv2.VideoCapture(0)
-    ret, frame = cap.read()
-
-    data = np.flip(frame, 2)  
-    data = data.ravel()  
-    data = np.asfarray(data, dtype='f') 
-    texture_data = np.true_divide(data, 255.0)
-
     if not cap.isOpened():
-        print("Camera opening failure")
-        exit()
+        print('Camera opening failure', file=sys.stderr)
+        return 1
 
-    with dpg.window(label="YCbCr sliders" , width=600, height=480, no_move=True, pos=(0, 0), no_close=True, no_collapse= True, no_resize=True):
-        dpg.add_slider_int(label="Ymin", tag="Ymin", default_value=0, max_value=255)
-        dpg.add_slider_int(label="Cbmin", tag="Cbmin", default_value=0, max_value=255)
-        dpg.add_slider_int(label="Crmin", tag="Crmin", default_value=0, max_value=255)
-        dpg.add_slider_int(label="Ymax", tag="Ymax", default_value=255, max_value=255)
-        dpg.add_slider_int(label="Cbmax", tag="Cbmax", default_value=255, max_value=255)
-        dpg.add_slider_int(label="Crmax", tag="Crmax", default_value=255, max_value=255)
+    ret, frame = cap.read()
+    if not ret:
+        print('Frame reading failure', file=sys.stderr)
+        cap.release()
+        return 1
+
+    dpg.create_context()
+    dpg.create_viewport(title='YCrCb Camera Filter', width=1240, height=480, resizable=False)
+
+    with dpg.window(label='YCrCb sliders', width=600, height=480, pos=(0, 0),
+                    no_move=True, no_close=True, no_collapse=True, no_resize=True):
+        for tag in SLIDERS:
+            default = 0 if tag.endswith('min') else 255
+            dpg.add_slider_int(label=tag, tag=tag, default_value=default, max_value=255)
 
     with dpg.texture_registry(show=False):
-        dpg.add_raw_texture(frame.shape[1], frame.shape[0], texture_data, tag="texture_tag", format=dpg.mvFormat_Float_rgb)
+        dpg.add_raw_texture(frame.shape[1], frame.shape[0], to_texture(frame),
+                            tag='texture_tag', format=dpg.mvFormat_Float_rgb)
 
-    with dpg.window(label="Camera View", no_move=True, pos=(600, 0), no_close=True, no_collapse= True,  no_resize=True):
-        dpg.add_image("texture_tag")
-
-    kernel = np.ones((6, 6), np.uint8)  # You can adjust the kernel size
+    with dpg.window(label='Camera View', pos=(600, 0),
+                    no_move=True, no_close=True, no_collapse=True, no_resize=True):
+        dpg.add_image('texture_tag')
 
     dpg.setup_dearpygui()
     dpg.show_viewport()
 
+    exit_code = 0
     while dpg.is_dearpygui_running():
         ret, frame = cap.read()
         if not ret:
-            print("Frame opening failure")
+            print('Frame reading failure', file=sys.stderr)
+            exit_code = 1
             break
 
-  
-        min_YCbCr, max_YCbCr = get_slider_values()
-        YCbCr_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2YCrCb)
+        lower, upper = get_slider_values()
+        ycrcb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2YCrCb)
 
-        mask = cv2.inRange(YCbCr_frame, np.array(min_YCbCr), np.array(max_YCbCr))
-
-        mask = cv2.erode(mask, kernel, iterations=1)  # Erosion
-        mask = cv2.dilate(mask, kernel, iterations=2)  # Dilatio
+        mask = cv2.inRange(ycrcb_frame, np.array(lower), np.array(upper))
+        mask = cv2.erode(mask, KERNEL, iterations=1)
+        mask = cv2.dilate(mask, KERNEL, iterations=2)
 
         filtered_frame = cv2.bitwise_and(frame, frame, mask=mask)
-        
-
-        data = np.flip(filtered_frame, 2)
-        data = data.ravel()
-        data = np.asfarray(data, dtype='f')
-        texture_data = np.true_divide(data, 255.0)
-        dpg.set_value("texture_tag", texture_data)
+        dpg.set_value('texture_tag', to_texture(filtered_frame))
         dpg.render_dearpygui_frame()
 
+    cap.release()
     dpg.destroy_context()
+    return exit_code
+
+
+if __name__ == '__main__':
+    sys.exit(main())
