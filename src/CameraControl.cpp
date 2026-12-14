@@ -1,4 +1,4 @@
-#include "CameraControl.hpp"
+#include "gesture_detection/CameraControl.hpp"
 
 bool CameraControl::isOpened() const {
     return camera_.isOpened();

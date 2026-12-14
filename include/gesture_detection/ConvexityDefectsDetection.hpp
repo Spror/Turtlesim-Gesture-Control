@@ -3,8 +3,8 @@
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
 #include <vector>
-#include "GestureDetectionStrategy.hpp"
-#include "HandDetector.hpp"
+#include "gesture_detection/GestureDetectionStrategy.hpp"
+#include "gesture_detection/HandDetector.hpp"
 
 using pointsVec = std::vector<cv::Point>;
 using closestPointsArr = std::array<cv::Point, 2>;

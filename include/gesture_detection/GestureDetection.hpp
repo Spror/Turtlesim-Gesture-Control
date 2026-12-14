@@ -4,8 +4,8 @@
 #include <memory>
 #include <opencv2/opencv.hpp>
 #include <rclcpp/rclcpp.hpp>
-#include "CameraControl.hpp"
-#include "ConvexityDefectsDetection.hpp"
+#include "gesture_detection/CameraControl.hpp"
+#include "gesture_detection/ConvexityDefectsDetection.hpp"
 
 #include "std_msgs/msg/u_int8.hpp"
 

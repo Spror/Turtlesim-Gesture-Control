@@ -1,4 +1,4 @@
-#include "ConvexityDefectsDetection.hpp"
+#include "gesture_detection/ConvexityDefectsDetection.hpp"
 #include <limits.h>
 #include <algorithm>
 #include <iostream>

@@ -1,4 +1,4 @@
-#include <GestureDetection.hpp>
+#include "gesture_detection/GestureDetection.hpp"
 #include <algorithm>
 
 GestureDetection::GestureDetection() : Node("gesture_detection"), finger_count_(0) {

@@ -1,4 +1,4 @@
-#include "HandDetector.hpp"
+#include "gesture_detection/HandDetector.hpp"
 
 void HandDetector::setLowerBound(const cv::Scalar& lower_bound) {
     lower_bound_ = lower_bound;
