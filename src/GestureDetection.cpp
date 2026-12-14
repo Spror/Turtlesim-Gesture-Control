@@ -5,10 +5,6 @@
 #include <stdexcept>
 #include <string>
 
-namespace {
-
-// Converts a [c0, c1, c2] integer array into a cv::Scalar.
-// Returns std::nullopt (and fills `error`) when the size or any value is out of range.
 std::optional<cv::Scalar> toColorBound(const std::vector<int64_t>& values, std::string& error) {
     if (values.size() != 3) {
         error = "expected exactly 3 values, got " + std::to_string(values.size());
@@ -26,11 +22,14 @@ std::optional<cv::Scalar> toColorBound(const std::vector<int64_t>& values, std::
                       static_cast<double>(values[2]));
 }
 
-}  // namespace
-
-GestureDetection::GestureDetection() : Node("gesture_detection"), finger_count_(0) {
+GestureDetection::GestureDetection(const rclcpp::NodeOptions& options,
+                                   std::shared_ptr<CameraControl> camera)
+    : Node("gesture_detection", options), finger_count_(0) {
     this->declare_parameter<std::vector<int64_t>>("lower_bound", {0, 0, 0});
     this->declare_parameter<std::vector<int64_t>>("upper_bound", {255, 255, 255});
+    this->declare_parameter<int64_t>("camera_index", 0);
+    this->declare_parameter<bool>("show_debug_windows", true);
+    show_debug_windows_ = this->get_parameter("show_debug_windows").as_bool();
 
     std::string error;
     auto lower = toColorBound(this->get_parameter("lower_bound").as_integer_array(), error);
@@ -44,7 +43,9 @@ GestureDetection::GestureDetection() : Node("gesture_detection"), finger_count_(
     lower_bound_ = *lower;
     upper_bound_ = *upper;
 
-    camera_p_ = std::make_shared<CameraControl>(0);
+    camera_p_ = camera ? std::move(camera)
+                       : std::make_shared<CameraControl>(
+                             static_cast<int>(this->get_parameter("camera_index").as_int()));
     if (!camera_p_->isOpened()) {
         throw std::runtime_error("Camera opening failure");
     }
@@ -81,11 +82,13 @@ void GestureDetection::publishGesture() {
     RCLCPP_INFO(this->get_logger(), "Publishing: %d", message.data);
     publisher_->publish(message);
 
-    cv::imshow("Camera view", frame);
-    if (!hand.empty()) {
-        cv::imshow("Processed view", hand);
+    if (show_debug_windows_) {
+        cv::imshow("Camera view", frame);
+        if (!hand.empty()) {
+            cv::imshow("Processed view", hand);
+        }
+        cv::waitKey(1);
     }
-    cv::waitKey(1);
 }
 
 rcl_interfaces::msg::SetParametersResult GestureDetection::parametersCallback(

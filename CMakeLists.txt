@@ -14,13 +14,20 @@ endif()
 # Lets clangd / clang-tidy see the real compile flags
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# colcon build --cmake-args -DENABLE_COVERAGE=ON  (then: colcon test, gcovr)
+option(ENABLE_COVERAGE "Instrument the code for gcov coverage reports" OFF)
+if(ENABLE_COVERAGE)
+  add_compile_options(--coverage -O0 -g)
+  add_link_options(--coverage)
+endif()
+
 # ---------------------------------------------------------------------------
 # Dependencies
 # ---------------------------------------------------------------------------
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc highgui videoio)
+find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs highgui videoio)
 
 # ---------------------------------------------------------------------------
 # Library: all detection logic, so it can be unit-tested and reused
@@ -28,6 +35,7 @@ find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc highgui videoio)
 add_library(${PROJECT_NAME}_lib
   src/CameraControl.cpp
   src/HandDetector.cpp
+  src/PointUtils.cpp
   src/ConvexityDefectsDetection.cpp
   src/GestureDetection.cpp
 )
@@ -92,7 +100,35 @@ if(BUILD_TESTING)
   # Skip until the code is formatted to ROS style
   set(ament_cmake_cpplint_FOUND TRUE)
   set(ament_cmake_uncrustify_FOUND TRUE)
+  # The package lives at the repo root, so an in-repo `colcon build` puts generated
+  # .cmake files under build/ and install/; lint only our own CMakeLists.txt.
+  list(APPEND AMENT_LINT_AUTO_EXCLUDE ament_cmake_lint_cmake)
   ament_lint_auto_find_test_dependencies()
+
+  ament_lint_cmake(${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt)
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  foreach(test_name
+      test_point_utils
+      test_hand_detector
+      test_convexity_defects
+      test_camera_control)
+    ament_add_gtest(${test_name} test/${test_name}.cpp)
+    target_link_libraries(${test_name} ${PROJECT_NAME}_lib)
+  endforeach()
+
+  # Needs rclcpp::init(), so it brings its own main()
+  ament_add_gtest(test_gesture_detection_node test/test_gesture_detection_node.cpp
+    SKIP_LINKING_MAIN_LIBRARIES
+    TIMEOUT 120)
+  target_link_libraries(test_gesture_detection_node ${PROJECT_NAME}_lib)
+
+  # Runs the real executable to check main()'s error handling and exit codes
+  ament_add_gtest(test_main_executable test/test_main_executable.cpp TIMEOUT 120)
+  target_compile_definitions(test_main_executable PRIVATE
+    GESTURE_DETECTION_EXECUTABLE="$<TARGET_FILE:${PROJECT_NAME}_node>")
+  add_dependencies(test_main_executable ${PROJECT_NAME}_node)
 endif()
 
 ament_package()
