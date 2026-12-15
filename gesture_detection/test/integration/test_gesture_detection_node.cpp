@@ -122,6 +122,13 @@ TEST(GestureDetectionNode, InvalidUpperBoundAtStartupThrows) {
     }
 }
 
+TEST(GestureDetectionNode, InvalidRegionOfInterestAtStartupThrows) {
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{makeHand(1)});
+    const auto options =
+        headlessOptions({{"region_of_interest", std::vector<double>{0.0, 0.0, 0.0, 1.0}}});
+    EXPECT_THROW(GestureDetectionNode(options, camera), std::invalid_argument);
+}
+
 TEST(GestureDetectionNode, UnopenedCameraThrows) {
     auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{}, /*opened=*/false);
     EXPECT_THROW(GestureDetectionNode(headlessOptions(), camera), std::runtime_error);
@@ -227,6 +234,34 @@ TEST_F(GestureDetectionNodeTest, BatchWithOneInvalidValueChangesNothing) {
     });
     EXPECT_FALSE(result.successful);
     EXPECT_EQ(node_->get_parameter("lower_bound").as_integer_array(), toVec(kSkinLower));
+}
+
+TEST_F(GestureDetectionNodeTest, RegionOfInterestKeepsTheFaceOut) {
+    // A face larger than the hand wins over it unless the region leaves it out
+    cv::Mat frame = makeHand(3, 22, 60, 70.0, {480, 330});
+    cv::ellipse(frame, {140, 200}, {120, 160}, 0, 0, 360, kSkinBgr, cv::FILLED);
+    start({frame, frame});
+    spinUntilReceived(1);
+    ASSERT_EQ(received_.back(), 0);
+
+    const auto result =
+        node_->set_parameter({"region_of_interest", std::vector<double>{0.5, 0.0, 0.5, 1.0}});
+    EXPECT_TRUE(result.successful) << result.reason;
+
+    spinUntilReceived(2);
+    ASSERT_EQ(received_.size(), 2u);
+    EXPECT_EQ(received_.back(), 3);
+}
+
+TEST_F(GestureDetectionNodeTest, InvalidRegionOfInterestUpdateIsRejected) {
+    start({makeHand(1)});
+    auto result =
+        node_->set_parameter({"region_of_interest", std::vector<double>{0.6, 0.0, 0.5, 1.0}});
+    EXPECT_FALSE(result.successful);
+    EXPECT_EQ(result.reason, "Invalid 'region_of_interest': region must lie inside the frame");
+
+    result = node_->set_parameter({"region_of_interest", std::string("left")});
+    EXPECT_FALSE(result.successful);
 }
 
 TEST_F(GestureDetectionNodeTest, UnrelatedParametersAreAccepted) {

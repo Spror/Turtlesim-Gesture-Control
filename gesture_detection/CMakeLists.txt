@@ -43,6 +43,7 @@ add_library(${PROJECT_NAME}_core
   src/core/color_bounds.cpp
   src/core/hand_detector.cpp
   src/core/point_utils.cpp
+  src/core/region_of_interest.cpp
   src/core/convexity_defects_detector.cpp
 )
 target_include_directories(${PROJECT_NAME}_core PUBLIC
@@ -124,6 +125,7 @@ if(BUILD_TESTING)
   foreach(test_name
       test_point_utils
       test_color_bounds
+      test_region_of_interest
       test_hand_detector
       test_convexity_defects
       test_camera_control)

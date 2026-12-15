@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <opencv2/highgui.hpp>
+#include <opencv2/imgproc.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -10,18 +11,21 @@
 #include "gesture_detection/core/camera_control.hpp"
 #include "gesture_detection/core/color_bounds.hpp"
 #include "gesture_detection/core/convexity_defects_detector.hpp"
+#include "gesture_detection/core/region_of_interest.hpp"
 
 using namespace std::chrono_literals;
 
 namespace gesture_detection {
 
 using core::toColorBound;
+using core::toRegionOfInterest;
 
 GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
                                            std::shared_ptr<core::FrameSource> frame_source)
     : Node("gesture_detection", options) {
     declare_parameter<std::vector<int64_t>>("lower_bound", {0, 0, 0});
     declare_parameter<std::vector<int64_t>>("upper_bound", {255, 255, 255});
+    declare_parameter<std::vector<double>>("region_of_interest", {0.0, 0.0, 1.0, 1.0});
     declare_parameter<int64_t>("camera_index", 0);
     declare_parameter<bool>("show_debug_windows", true);
     show_debug_windows_ = get_parameter("show_debug_windows").as_bool();
@@ -34,6 +38,13 @@ GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
     if (!upper) {
         throw std::invalid_argument("Invalid 'upper_bound' parameter: " + upper_error);
     }
+
+    const auto [region, region_error] =
+        toRegionOfInterest(get_parameter("region_of_interest").as_double_array());
+    if (!region) {
+        throw std::invalid_argument("Invalid 'region_of_interest' parameter: " + region_error);
+    }
+    region_of_interest_ = *region;
 
     frame_source_ = frame_source ? std::move(frame_source)
                                  : std::make_shared<core::CameraControl>(
@@ -67,7 +78,8 @@ void GestureDetectionNode::processFrame() {
         return;
     }
 
-    const auto result = detector_->detect(frame);
+    const cv::Rect region = core::toPixels(region_of_interest_, frame.size());
+    const auto result = detector_->detect(frame(region));
 
     gesture_interfaces::msg::Gesture message;
     message.header.stamp = now();
@@ -78,7 +90,9 @@ void GestureDetectionNode::processFrame() {
     publisher_->publish(message);
 
     if (show_debug_windows_) {
-        cv::imshow("Camera view", frame);
+        cv::Mat camera_view = frame.clone();
+        cv::rectangle(camera_view, region, cv::Scalar(0, 255, 0), 2);
+        cv::imshow("Camera view", camera_view);
         if (!result.debug_image.empty()) {
             cv::imshow("Processed view", result.debug_image);
         }
@@ -94,9 +108,25 @@ rcl_interfaces::msg::SetParametersResult GestureDetectionNode::parametersCallbac
     // Validate everything first so a rejected batch leaves the node unchanged.
     std::optional<cv::Scalar> new_lower;
     std::optional<cv::Scalar> new_upper;
+    std::optional<cv::Rect2d> new_region;
 
     for (const auto& param : parameters) {
         const auto& name = param.get_name();
+        if (name == "region_of_interest") {
+            if (param.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE_ARRAY) {
+                result.successful = false;
+                result.reason = "'region_of_interest' must be a double array";
+                return result;
+            }
+            const auto [region, error] = toRegionOfInterest(param.as_double_array());
+            if (!region) {
+                result.successful = false;
+                result.reason = "Invalid 'region_of_interest': " + error;
+                return result;
+            }
+            new_region = region;
+            continue;
+        }
         if (name != "lower_bound" && name != "upper_bound") {
             continue;  // not ours (e.g. use_sim_time) - let rclcpp handle it
         }
@@ -124,6 +154,11 @@ rcl_interfaces::msg::SetParametersResult GestureDetectionNode::parametersCallbac
         hand_detector_->setUpperBound(*new_upper);
         RCLCPP_INFO(get_logger(), "Updated upper_bound [%.0f, %.0f, %.0f]", (*new_upper)[0],
                     (*new_upper)[1], (*new_upper)[2]);
+    }
+    if (new_region) {
+        region_of_interest_ = *new_region;
+        RCLCPP_INFO(get_logger(), "Updated region_of_interest [%.2f, %.2f, %.2f, %.2f]",
+                    new_region->x, new_region->y, new_region->width, new_region->height);
     }
 
     return result;

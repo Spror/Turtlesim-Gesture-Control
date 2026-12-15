@@ -60,6 +60,17 @@ camera ──> gesture_detection ──(gesture: gesture_interfaces/Gesture)─�
 | 4 fingers             | backward                       |
 | open palm (5 fingers) | stop                           |
 
+## Detection limits
+
+The detector takes the **largest skin-coloured area** as the hand and expects the fingers to point **up**:
+
+- **Keep your face and other skin out of the searched area.** A face larger than the hand is taken for the hand. Restrict the search with `region_of_interest`; the camera preview shows it as a green rectangle. For example, to use only the right half of the image:
+  ```bash
+  ros2 param set /gesture_detection region_of_interest "[0.5, 0.0, 0.5, 1.0]"
+  ```
+- **Hold the hand upright.** Tilted by about 45° or upside down, fingers are miscounted.
+- **Skin-coloured backgrounds and changing light** disturb the segmentation; recalibrate when they change (see below).
+
 ## Build
 
 ```bash
@@ -110,6 +121,7 @@ ros2 param set /gesture_detection lower_bound "[0, 133, 77]"
 |----------------------|--------|-------------------|--------------------|-------------------------------------------|
 | `lower_bound`        | int[3] | `[0, 0, 0]`       | `[0, 135, 77]`     | Lower YCrCb skin bound (runtime-settable) |
 | `upper_bound`        | int[3] | `[255, 255, 255]` | `[255, 173, 127]`  | Upper YCrCb skin bound (runtime-settable) |
+| `region_of_interest` | double[4] | `[0.0, 0.0, 1.0, 1.0]` | same as default | Part of the frame searched for a hand: `[x, y, width, height]` as fractions of the frame (runtime-settable) |
 | `camera_index`       | int    | `0`               | `0`                | OpenCV camera index                       |
 | `show_debug_windows` | bool   | `true`            | `true`             | Show OpenCV preview windows               |
 
