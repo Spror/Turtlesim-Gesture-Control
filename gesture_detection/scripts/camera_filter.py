@@ -6,6 +6,7 @@ Move the sliders until only the hand stays visible, then use the values as the
 gesture_detection node's `lower_bound` / `upper_bound` parameters.
 """
 
+import argparse
 import sys
 
 import cv2
@@ -14,7 +15,8 @@ import numpy as np
 
 # Initial slider positions - keep in sync with config/gesture_detection.yaml
 SLIDERS = {'Ymin': 0, 'Crmin': 135, 'Cbmin': 77, 'Ymax': 255, 'Crmax': 173, 'Cbmax': 127}
-KERNEL = np.ones((6, 6), np.uint8)
+# Same kernel as HandDetector, so the preview matches what the node sees
+KERNEL = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
 
 
 def get_slider_values():
@@ -29,10 +31,19 @@ def to_texture(frame):
     return np.asarray(rgb, dtype=np.float32) / 255.0
 
 
+def parse_arguments():
+    parser = argparse.ArgumentParser(description='Interactive YCrCb skin-colour calibration.')
+    parser.add_argument('--camera-index', type=int, default=0,
+                        help='OpenCV camera index, as in the camera_index node parameter '
+                             '(default: %(default)s)')
+    return parser.parse_args()
+
+
 def main():
-    cap = cv2.VideoCapture(0)
+    camera_index = parse_arguments().camera_index
+    cap = cv2.VideoCapture(camera_index)
     if not cap.isOpened():
-        print('Camera opening failure', file=sys.stderr)
+        print(f'Failed to open camera {camera_index}', file=sys.stderr)
         return 1
 
     ret, frame = cap.read()

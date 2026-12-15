@@ -103,7 +103,7 @@ ros2 run gesture_teleop gesture_to_twist --ros-args -r cmd_vel:=/turtle1/cmd_vel
 
 ```bash
 pip install dearpygui
-ros2 run gesture_detection camera_filter.py
+ros2 run gesture_detection camera_filter.py --camera-index 0
 ```
 
 Move the sliders until only the hand stays visible, then put the values into
