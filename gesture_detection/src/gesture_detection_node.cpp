@@ -1,5 +1,6 @@
 #include "gesture_detection/gesture_detection_node.hpp"
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <chrono>
 #include <cstdint>
 #include <opencv2/highgui.hpp>
@@ -11,6 +12,7 @@
 #include "gesture_detection/core/camera_control.hpp"
 #include "gesture_detection/core/color_bounds.hpp"
 #include "gesture_detection/core/convexity_defects_detector.hpp"
+#include "gesture_detection/core/landmark_detector.hpp"
 #include "gesture_detection/core/region_of_interest.hpp"
 
 using namespace std::chrono_literals;
@@ -20,9 +22,33 @@ namespace gesture_detection {
 using core::toColorBound;
 using core::toRegionOfInterest;
 
+namespace {
+
+std::unique_ptr<core::GestureDetector> makeDetector(
+    const std::string& name,
+    const std::shared_ptr<const core::HandDetector>& hand_detector,
+    const bool draw_debug_image) {
+    if (name == "landmarks") {
+        const auto share = ament_index_cpp::get_package_share_directory("gesture_detection");
+        return std::make_unique<core::LandmarkDetector>(share + "/models", draw_debug_image);
+    }
+    if (name == "convexity_defects") {
+        return std::make_unique<core::ConvexityDefectsDetector>(hand_detector, draw_debug_image);
+    }
+    throw std::invalid_argument(
+        "Invalid 'detector' parameter: expected 'landmarks' or "
+        "'convexity_defects', got '" +
+        name + "'");
+}
+
+}  // namespace
+
 GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
                                            std::shared_ptr<core::FrameSource> frame_source)
     : Node("gesture_detection", options) {
+    rcl_interfaces::msg::ParameterDescriptor read_only;
+    read_only.read_only = true;
+    const auto detector_name = declare_parameter<std::string>("detector", "landmarks", read_only);
     declare_parameter<std::vector<int64_t>>("lower_bound", {0, 0, 0});
     declare_parameter<std::vector<int64_t>>("upper_bound", {255, 255, 255});
     declare_parameter<std::vector<double>>("region_of_interest", {0.0, 0.0, 1.0, 1.0});
@@ -54,8 +80,7 @@ GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
     }
 
     hand_detector_ = std::make_shared<core::HandDetector>(*lower, *upper);
-    detector_ =
-        std::make_unique<core::ConvexityDefectsDetector>(hand_detector_, show_debug_windows_);
+    detector_ = makeDetector(detector_name, hand_detector_, show_debug_windows_);
     publisher_ = create_publisher<gesture_interfaces::msg::Gesture>("gesture", 10);
 
     param_callback_ = add_on_set_parameters_callback(
@@ -63,6 +88,7 @@ GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
             return parametersCallback(parameters);
         });
 
+    RCLCPP_INFO(get_logger(), "Detector: %s", detector_name.c_str());
     RCLCPP_INFO(get_logger(), "Initial lower_bound: [%.0f, %.0f, %.0f]", (*lower)[0],
                 (*lower)[1], (*lower)[2]);
     RCLCPP_INFO(get_logger(), "Initial upper_bound: [%.0f, %.0f, %.0f]", (*upper)[0],

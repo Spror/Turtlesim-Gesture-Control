@@ -23,6 +23,7 @@ std::vector<int64_t> toVec(const cv::Scalar& s) {
 rclcpp::NodeOptions headlessOptions(std::vector<rclcpp::Parameter> extra = {}) {
     std::vector<rclcpp::Parameter> params{
         {"show_debug_windows", false},
+        {"detector", "convexity_defects"},  // the drawn hands only work with this one
         {"lower_bound", toVec(kSkinLower)},
         {"upper_bound", toVec(kSkinUpper)},
     };
@@ -62,15 +63,17 @@ protected:
     }
 
     void TearDown() override {
-        if (node_) executor_.remove_node(node_);
-        if (listener_) executor_.remove_node(listener_);
+        if (node_)
+            executor_.remove_node(node_);
+        if (listener_)
+            executor_.remove_node(listener_);
     }
 
     std::shared_ptr<GestureDetectionNode> node_;
     rclcpp::Node::SharedPtr listener_;
     rclcpp::Subscription<GestureMsg>::SharedPtr sub_;
     rclcpp::executors::SingleThreadedExecutor executor_;
-    std::vector<uint8_t> received_;   // fingers
+    std::vector<uint8_t> received_;  // fingers
     std::vector<bool> hand_detected_;
 };
 
@@ -106,8 +109,7 @@ TEST(GestureDetectionNode, InvalidLowerBoundAtStartupThrows) {
         GestureDetectionNode node(options, camera);
         FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
-        EXPECT_STREQ(e.what(),
-                     "Invalid 'lower_bound' parameter: expected exactly 3 values, got 2");
+        EXPECT_STREQ(e.what(), "Invalid 'lower_bound' parameter: expected exactly 3 values, got 2");
     }
 }
 
@@ -143,6 +145,22 @@ TEST(GestureDetectionNode, MissingCameraIndexThrows) {
     } catch (const std::runtime_error& e) {
         EXPECT_STREQ(e.what(), "Camera opening failure");
     }
+}
+
+TEST(GestureDetectionNode, UsesLandmarksByDefault) {
+    // Also checks that the installed models are found and load
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{blankFrame()});
+    const auto options =
+        rclcpp::NodeOptions().append_parameter_override("show_debug_windows", false);
+    GestureDetectionNode node(options, camera);
+    EXPECT_EQ(node.get_parameter("detector").as_string(), "landmarks");
+    EXPECT_FALSE(node.set_parameter({"detector", "convexity_defects"}).successful);
+}
+
+TEST(GestureDetectionNode, UnknownDetectorThrows) {
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{blankFrame()});
+    EXPECT_THROW(GestureDetectionNode(headlessOptions({{"detector", "magic"}}), camera),
+                 std::invalid_argument);
 }
 
 // ---------------------------------------------------------------- publishing

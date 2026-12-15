@@ -21,7 +21,7 @@ def overrides_for(arguments):
     context.launch_configurations.update({'detection_params': 'custom.yaml', **arguments})
     for entity in module.generate_launch_description().entities:
         if isinstance(entity, DeclareLaunchArgument) and entity.name in (
-                'camera_index', 'show_debug_windows'):
+                'detector', 'camera_index', 'show_debug_windows'):
             entity.execute(context)
 
     params_file, *overrides = module.detection_parameters(context)
@@ -33,6 +33,7 @@ def overrides_for(arguments):
 @pytest.mark.parametrize('arguments, expected', [
     # Regression: the launch defaults used to override the values from the YAML file
     ({}, {}),
+    ({'detector': 'convexity_defects'}, {'detector': 'convexity_defects'}),
     ({'camera_index': '0'}, {'camera_index': 0}),
     ({'show_debug_windows': 'false'}, {'show_debug_windows': False}),
     ({'camera_index': '2', 'show_debug_windows': 'true'},

@@ -1,12 +1,16 @@
 # Default parameters for the gesture_detection node.
-# Tune the YCrCb skin bounds for your camera and lighting with:
-#   ros2 run gesture_detection camera_filter.py
 gesture_detection:
   ros__parameters:
+    # landmarks: neural networks find the hand joints; needs no calibration
+    # convexity_defects: shape of the largest skin-coloured area; lighter, needs the bounds below
+    detector: landmarks
+    # YCrCb skin bounds, used by convexity_defects only. Tune them for your camera and lighting:
+    #   ros2 run gesture_detection camera_filter.py
     lower_bound: [0, 135, 77]     # [Y, Cr, Cb]
     upper_bound: [255, 173, 127]  # [Y, Cr, Cb]
     # Part of the frame searched for a hand: [x, y, width, height] as fractions of the frame,
-    # origin top-left. Choose one without your face, e.g. [0.5, 0.0, 0.5, 1.0] for the right half.
+    # origin top-left, e.g. [0.5, 0.0, 0.5, 1.0] for the right half. Use it to leave out other
+    # hands, and your face with convexity_defects.
     region_of_interest: [0.0, 0.0, 1.0, 1.0]
     camera_index: 0
     show_debug_windows: true

@@ -25,10 +25,11 @@ endif()
 # Dependencies
 # ---------------------------------------------------------------------------
 find_package(ament_cmake REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(gesture_interfaces REQUIRED)
-find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs highgui videoio)
+find_package(OpenCV 4 REQUIRED COMPONENTS core dnn imgproc imgcodecs highgui videoio)
 
 # Shared warning flags for every target of this package
 add_library(${PROJECT_NAME}_warnings INTERFACE)
@@ -46,6 +47,11 @@ add_library(${PROJECT_NAME}_core
   src/core/point_utils.cpp
   src/core/region_of_interest.cpp
   src/core/convexity_defects_detector.cpp
+  src/core/hand_region.cpp
+  src/core/palm_detector.cpp
+  src/core/hand_landmark_model.cpp
+  src/core/finger_counter.cpp
+  src/core/landmark_detector.cpp
 )
 target_include_directories(${PROJECT_NAME}_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -66,7 +72,9 @@ target_link_libraries(${PROJECT_NAME}_ros
     rclcpp::rclcpp
     ${rcl_interfaces_TARGETS}
     ${gesture_interfaces_TARGETS}
-  PRIVATE $<BUILD_INTERFACE:${PROJECT_NAME}_warnings>
+  PRIVATE
+    ament_index_cpp::ament_index_cpp
+    $<BUILD_INTERFACE:${PROJECT_NAME}_warnings>
 )
 
 add_executable(${PROJECT_NAME}_node src/main.cpp)
@@ -102,12 +110,13 @@ install(
 )
 
 install(
-  DIRECTORY config
+  DIRECTORY config models
   DESTINATION share/${PROJECT_NAME}
+  PATTERN "*.py" EXCLUDE
 )
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(rclcpp rcl_interfaces gesture_interfaces OpenCV)
+ament_export_dependencies(ament_index_cpp rclcpp rcl_interfaces gesture_interfaces OpenCV)
 
 # ---------------------------------------------------------------------------
 # Tests / linters
@@ -130,11 +139,17 @@ if(BUILD_TESTING)
       test_region_of_interest
       test_hand_detector
       test_convexity_defects
-      test_camera_control)
+      test_camera_control
+      test_hand_region
+      test_finger_counter
+      test_landmark_detector)
     ament_add_gtest(${test_name} test/unit/${test_name}.cpp)
     target_link_libraries(${test_name} ${PROJECT_NAME}_core)
     target_include_directories(${test_name} PRIVATE test)
   endforeach()
+  target_compile_definitions(test_landmark_detector PRIVATE
+    MODEL_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/models"
+    TEST_DATA_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
 
   # Integration tests: the ROS node, needs rclcpp::init() so it brings its own main()
   ament_add_gtest(test_gesture_detection_node test/integration/test_gesture_detection_node.cpp

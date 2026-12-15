@@ -6,7 +6,7 @@ ros2 launch gesture_bringup turtlesim_gesture_control.launch.py \
 
 Node parameters come from each package's config/*.yaml; pass your own file with
 detection_params:=/path/to/file.yaml or teleop_params:=/path/to/file.yaml.
-camera_index and show_debug_windows override the file only when given explicitly.
+detector, camera_index and show_debug_windows override the file only when given explicitly.
 """
 
 from launch import LaunchDescription
@@ -20,7 +20,8 @@ from launch_ros.substitutions import FindPackageShare
 def detection_parameters(context):
     """Return the parameter file, plus overrides for the arguments that were given."""
     overrides = {}
-    for name, value_type in (('camera_index', int), ('show_debug_windows', bool)):
+    for name, value_type in (
+            ('detector', str), ('camera_index', int), ('show_debug_windows', bool)):
         argument = LaunchConfiguration(name)
         if argument.perform(context):
             overrides[name] = ParameterValue(argument, value_type=value_type)
@@ -54,6 +55,9 @@ def generate_launch_description():
             default_value=PathJoinSubstitution(
                 [FindPackageShare('gesture_teleop'), 'config', 'gesture_teleop.yaml']),
             description='Parameter file for the gesture_to_twist node'),
+        DeclareLaunchArgument('detector', default_value='',
+                              description='landmarks or convexity_defects; '
+                                          'empty: use detection_params'),
         DeclareLaunchArgument('camera_index', default_value='',
                               description='OpenCV camera index; empty: use detection_params'),
         DeclareLaunchArgument('show_debug_windows', default_value='',
