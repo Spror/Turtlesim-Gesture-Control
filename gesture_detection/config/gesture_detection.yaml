@@ -3,7 +3,7 @@
 #   ros2 run gesture_detection camera_filter.py
 gesture_detection:
   ros__parameters:
-    lower_bound: [0, 133, 77]     # [Y, Cr, Cb]
+    lower_bound: [0, 135, 77]     # [Y, Cr, Cb]
     upper_bound: [255, 173, 127]  # [Y, Cr, Cb]
     camera_index: 0
     show_debug_windows: true

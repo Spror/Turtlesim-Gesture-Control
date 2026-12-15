@@ -106,7 +106,7 @@ ros2 param set /gesture_detection lower_bound "[0, 133, 77]"
 
 | Name                 | Type   | Node default      | `config/` value    | Description                               |
 |----------------------|--------|-------------------|--------------------|-------------------------------------------|
-| `lower_bound`        | int[3] | `[0, 0, 0]`       | `[0, 133, 77]`     | Lower YCrCb skin bound (runtime-settable) |
+| `lower_bound`        | int[3] | `[0, 0, 0]`       | `[0, 135, 77]`     | Lower YCrCb skin bound (runtime-settable) |
 | `upper_bound`        | int[3] | `[255, 255, 255]` | `[255, 173, 127]`  | Upper YCrCb skin bound (runtime-settable) |
 | `camera_index`       | int    | `0`               | `0`                | OpenCV camera index                       |
 | `show_debug_windows` | bool   | `true`            | `true`             | Show OpenCV preview windows               |

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <vector>
 #include <geometry_msgs/msg/twist.hpp>
 #include <gesture_interfaces/msg/gesture.hpp>
@@ -26,10 +27,11 @@ private:
 
     double linear_speed_;
     double angular_speed_;
-    rclcpp::Duration gesture_timeout_{0, 0};
+    std::chrono::duration<double> gesture_timeout_{0.0};  // [s]
 
     gesture_interfaces::msg::Gesture last_gesture_;
-    rclcpp::Time last_gesture_time_;
+    // Steady clock, not ROS time: the watchdog must fire even if /clock is paused or missing.
+    std::chrono::steady_clock::time_point last_gesture_time_;
     bool active_ = false;  // true while gestures keep arriving within the timeout
 
     rclcpp::Subscription<gesture_interfaces::msg::Gesture>::SharedPtr subscription_;

@@ -12,7 +12,8 @@ import cv2
 import dearpygui.dearpygui as dpg
 import numpy as np
 
-SLIDERS = ('Ymin', 'Crmin', 'Cbmin', 'Ymax', 'Crmax', 'Cbmax')
+# Initial slider positions - keep in sync with config/gesture_detection.yaml
+SLIDERS = {'Ymin': 0, 'Crmin': 135, 'Cbmin': 77, 'Ymax': 255, 'Crmax': 173, 'Cbmax': 127}
 KERNEL = np.ones((6, 6), np.uint8)
 
 
@@ -45,8 +46,7 @@ def main():
 
     with dpg.window(label='YCrCb sliders', width=600, height=480, pos=(0, 0),
                     no_move=True, no_close=True, no_collapse=True, no_resize=True):
-        for tag in SLIDERS:
-            default = 0 if tag.endswith('min') else 255
+        for tag, default in SLIDERS.items():
             dpg.add_slider_int(label=tag, tag=tag, default_value=default, max_value=255)
 
     with dpg.texture_registry(show=False):

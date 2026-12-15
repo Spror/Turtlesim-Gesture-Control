@@ -113,6 +113,18 @@ TEST_F(GestureToTwistNodeTest, StopsOnceAfterTimeout) {
     EXPECT_EQ(received_.size(), count);
 }
 
+TEST_F(GestureToTwistNodeTest, StopsAfterTimeoutWhenSimTimeIsFrozen) {
+    // Regression: the watchdog used ROS time, so without /clock it never fired
+    start({{"use_sim_time", true}, {"gesture_timeout", 0.2}, {"publish_rate", 50.0}});
+    sendGesture(1);
+    spinUntil([this] { return !received_.empty(); });
+    ASSERT_FALSE(received_.empty());
+    EXPECT_DOUBLE_EQ(received_.front().linear.x, 2.0);
+
+    spinUntil([this] { return isStop(received_.back()); }, 2s);
+    EXPECT_TRUE(isStop(received_.back()));
+}
+
 TEST_F(GestureToTwistNodeTest, ResumesAfterTimeout) {
     start({{"gesture_timeout", 0.2}, {"publish_rate", 50.0}});
     sendGesture(1);

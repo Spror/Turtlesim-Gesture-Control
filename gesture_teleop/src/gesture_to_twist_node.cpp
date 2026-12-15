@@ -38,8 +38,7 @@ GestureToTwistNode::GestureToTwistNode(const rclcpp::NodeOptions& options)
     const double rate_hz = declare_parameter<double>(
         "publish_rate", 10.0, rangeDescriptor("cmd_vel publish rate [Hz]", 1.0, 100.0, true));
 
-    gesture_timeout_ = rclcpp::Duration::from_seconds(timeout_s);
-    last_gesture_time_ = now();
+    gesture_timeout_ = std::chrono::duration<double>(timeout_s);
 
     publisher_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     subscription_ = create_subscription<gesture_interfaces::msg::Gesture>(
@@ -64,7 +63,7 @@ void GestureToTwistNode::onGesture(const gesture_interfaces::msg::Gesture& msg) 
                      static_cast<unsigned>(msg.fingers), msg.hand_detected);
     }
     last_gesture_ = msg;
-    last_gesture_time_ = now();
+    last_gesture_time_ = std::chrono::steady_clock::now();
 
     if (!active_) {
         active_ = true;
@@ -77,11 +76,11 @@ void GestureToTwistNode::publishCommand() {
         return;
     }
 
-    if (now() - last_gesture_time_ > gesture_timeout_) {
+    if (std::chrono::steady_clock::now() - last_gesture_time_ > gesture_timeout_) {
         active_ = false;
         last_gesture_ = gesture_interfaces::msg::Gesture{};
         publisher_->publish(geometry_msgs::msg::Twist{});
-        RCLCPP_WARN(get_logger(), "No gesture for %.2fs, stopping", gesture_timeout_.seconds());
+        RCLCPP_WARN(get_logger(), "No gesture for %.2fs, stopping", gesture_timeout_.count());
         return;
     }
 
@@ -96,7 +95,7 @@ void GestureToTwistNode::onParametersSet(const std::vector<rclcpp::Parameter>& p
         } else if (name == "angular_speed") {
             angular_speed_ = param.as_double();
         } else if (name == "gesture_timeout") {
-            gesture_timeout_ = rclcpp::Duration::from_seconds(param.as_double());
+            gesture_timeout_ = std::chrono::duration<double>(param.as_double());
         } else {
             continue;
         }
