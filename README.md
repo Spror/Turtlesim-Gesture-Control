@@ -1,21 +1,23 @@
-# Turtlesim Gesture Control with ROS2 and OpenCV
+# Turtlesim Gesture Control
 
-## Project Overview
+[![CI](https://github.com/Spror/Turtlesim-Gesture-Control/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Spror/Turtlesim-Gesture-Control/actions/workflows/ci.yml)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-blue)
+![ROS 2 Jazzy](https://img.shields.io/badge/ROS%202-Jazzy-blue)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
 
-This project controls the **Turtlesim** simulation in **ROS2** with **hand gestures** captured by a camera. **OpenCV** counts the raised fingers in each frame, and the count is translated into `geometry_msgs/Twist` movement commands for the turtle, so no keyboard is needed.
+Drive a robot with hand gestures: a **C++17 / ROS 2** application that counts raised fingers in a live camera image and turns them into velocity commands, shown here with the turtlesim simulator.
 
-### Key Features
-- **Gesture Recognition with OpenCV:** MediaPipe neural networks, run by OpenCV's DNN module, find 21 hand joints, from which raised fingers are counted in real time. No calibration needed.
-- **Lightweight alternative:** skin-colour segmentation in YCrCb plus convexity-defect analysis, selected with the `detector` parameter.
-- **ROS2 Communication:** gestures are published as `gesture_interfaces/msg/Gesture` and converted to `geometry_msgs/Twist` on `/turtle1/cmd_vel`.
-- **Safety watchdog:** if no gesture arrives for `gesture_timeout` seconds (detector crashed, camera lost), the turtle is stopped.
-- **Gesture filtering:** a moving gesture must be seen in several consecutive frames before the turtle reacts; stop gestures act immediately.
-- **Modular Design:** detection and teleoperation are separate packages, so the detector can drive any robot that accepts `Twist`.
+![Raised fingers steer the turtle: one finger drives forward, two turn left, three turn right](docs/demo.gif)
 
-### Technologies
-- **C++17** and **ROS2** (tested on Jazzy)
-- **OpenCV 4** for hand detection
-- **Turtlesim** as the simulation environment
+## Highlights
+
+- **Real-time detection on the CPU:** MediaPipe neural networks, run by OpenCV's DNN module, find 21 hand joints in about 6 ms per frame while following a hand (measured on a laptop). No calibration needed.
+- **No backlog of old frames:** the camera is read on its own thread and only the newest frame is processed.
+- **Stops when in doubt:** a watchdog stops the robot when gestures stop arriving. Stop gestures act at once, while moving gestures must be confirmed by several frames in a row.
+- **Modular:** the detection algorithms do not depend on ROS and are interchangeable; detection and driving are separate packages, so any robot that accepts `geometry_msgs/Twist` can be driven.
+- **Tested:** unit and integration tests run in CI, and the capture thread is checked with ThreadSanitizer.
+
+[Build](#build) · [Run](#run) · [Gestures](#gesture-mapping) · [Architecture](#architecture) · [Detectors and their limits](#detectors)
 
 ## Repository layout
 
