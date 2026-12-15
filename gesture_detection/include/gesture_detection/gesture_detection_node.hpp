@@ -4,6 +4,7 @@
 #include <vector>
 #include <gesture_interfaces/msg/gesture.hpp>
 #include <opencv2/core.hpp>
+#include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include "gesture_detection/core/frame_source.hpp"
 #include "gesture_detection/core/gesture_detector.hpp"

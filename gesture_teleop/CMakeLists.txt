@@ -15,6 +15,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(gesture_interfaces REQUIRED)
 
@@ -38,6 +39,7 @@ target_include_directories(${PROJECT_NAME}_lib PUBLIC
 target_link_libraries(${PROJECT_NAME}_lib
   PUBLIC
     rclcpp::rclcpp
+    ${rcl_interfaces_TARGETS}
     ${geometry_msgs_TARGETS}
     ${gesture_interfaces_TARGETS}
   PRIVATE $<BUILD_INTERFACE:${PROJECT_NAME}_warnings>
@@ -73,7 +75,7 @@ install(
 )
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(rclcpp geometry_msgs gesture_interfaces)
+ament_export_dependencies(rclcpp rcl_interfaces geometry_msgs gesture_interfaces)
 
 # ---------------------------------------------------------------------------
 # Tests / linters

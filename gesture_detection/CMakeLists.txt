@@ -26,6 +26,7 @@ endif()
 # ---------------------------------------------------------------------------
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(gesture_interfaces REQUIRED)
 find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs highgui videoio)
 
@@ -63,6 +64,7 @@ target_link_libraries(${PROJECT_NAME}_ros
   PUBLIC
     ${PROJECT_NAME}_core
     rclcpp::rclcpp
+    ${rcl_interfaces_TARGETS}
     ${gesture_interfaces_TARGETS}
   PRIVATE $<BUILD_INTERFACE:${PROJECT_NAME}_warnings>
 )
@@ -105,7 +107,7 @@ install(
 )
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(rclcpp gesture_interfaces OpenCV)
+ament_export_dependencies(rclcpp rcl_interfaces gesture_interfaces OpenCV)
 
 # ---------------------------------------------------------------------------
 # Tests / linters

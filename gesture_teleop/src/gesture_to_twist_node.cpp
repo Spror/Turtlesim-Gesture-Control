@@ -2,6 +2,9 @@
 
 #include <chrono>
 #include <cstdint>
+#include <rcl_interfaces/msg/floating_point_range.hpp>
+#include <rcl_interfaces/msg/integer_range.hpp>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <string>
 #include "gesture_teleop/gesture_to_twist.hpp"
 
