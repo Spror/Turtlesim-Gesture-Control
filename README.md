@@ -76,6 +76,7 @@ ros2 launch gesture_bringup turtlesim_gesture_control.launch.py camera_index:=0
 ```
 
 Launch arguments: `camera_index`, `show_debug_windows`, `detection_params` (YAML file), `teleop_params` (YAML file).
+`camera_index` and `show_debug_windows` override the values from `detection_params` only when given.
 
 Or the nodes one by one:
 

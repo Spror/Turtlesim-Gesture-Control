@@ -6,21 +6,42 @@ ros2 launch gesture_bringup turtlesim_gesture_control.launch.py \
 
 Node parameters come from each package's config/*.yaml; pass your own file with
 detection_params:=/path/to/file.yaml or teleop_params:=/path/to/file.yaml.
+camera_index and show_debug_windows override the file only when given explicitly.
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
+def detection_parameters(context):
+    """Return the parameter file, plus overrides for the arguments that were given."""
+    overrides = {}
+    for name, value_type in (('camera_index', int), ('show_debug_windows', bool)):
+        argument = LaunchConfiguration(name)
+        if argument.perform(context):
+            overrides[name] = ParameterValue(argument, value_type=value_type)
+
+    parameters = [LaunchConfiguration('detection_params')]
+    if overrides:
+        parameters.append(overrides)
+    return parameters
+
+
+def detection_node(context):
+    return [Node(
+        package='gesture_detection',
+        executable='gesture_detection',
+        parameters=detection_parameters(context),
+        output='screen',
+    )]
+
+
 def generate_launch_description():
-    detection_params = LaunchConfiguration('detection_params')
     teleop_params = LaunchConfiguration('teleop_params')
-    camera_index = LaunchConfiguration('camera_index')
-    show_debug_windows = LaunchConfiguration('show_debug_windows')
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -33,25 +54,15 @@ def generate_launch_description():
             default_value=PathJoinSubstitution(
                 [FindPackageShare('gesture_teleop'), 'config', 'gesture_teleop.yaml']),
             description='Parameter file for the gesture_to_twist node'),
-        DeclareLaunchArgument('camera_index', default_value='0',
-                              description='OpenCV camera index'),
-        DeclareLaunchArgument('show_debug_windows', default_value='true',
-                              description='Show OpenCV preview windows'),
+        DeclareLaunchArgument('camera_index', default_value='',
+                              description='OpenCV camera index; empty: use detection_params'),
+        DeclareLaunchArgument('show_debug_windows', default_value='',
+                              description='Show OpenCV preview windows (true/false); '
+                                          'empty: use detection_params'),
 
         Node(package='turtlesim', executable='turtlesim_node', name='turtlesim'),
 
-        Node(
-            package='gesture_detection',
-            executable='gesture_detection',
-            parameters=[
-                detection_params,
-                {
-                    'camera_index': ParameterValue(camera_index, value_type=int),
-                    'show_debug_windows': ParameterValue(show_debug_windows, value_type=bool),
-                },
-            ],
-            output='screen',
-        ),
+        OpaqueFunction(function=detection_node),
 
         Node(
             package='gesture_teleop',
