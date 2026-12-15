@@ -6,11 +6,12 @@
 namespace gesture_detection::core {
 
 struct DetectionResult {
-    Gesture gesture = Gesture::No_gesture;
-    // A hand-sized skin blob was found. Tells "fist" (true, No_gesture)
-    // apart from "nothing in view" (false, No_gesture).
+    Gesture gesture = Gesture::NoGesture;
+    // A hand-sized skin blob was found. Tells "fist" (true, NoGesture)
+    // apart from "nothing in view" (false, NoGesture).
     bool hand_detected = false;
-    // Annotated image for debugging; empty when the input frame was empty.
+    // Annotated image for debugging; empty when the detector was not asked to draw it
+    // or the input frame was empty.
     cv::Mat debug_image;
 };
 

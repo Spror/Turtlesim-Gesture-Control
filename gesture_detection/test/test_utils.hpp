@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <opencv2/opencv.hpp>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
+#include "gesture_detection/core/frame_source.hpp"
 
 namespace test_utils {
 
@@ -23,25 +27,45 @@ inline cv::Mat blankFrame() {
 }
 
 // Draws an upright hand: an elliptic palm plus `fingers` round-tipped fingers fanned
-// over `spreadDeg` degrees, with slightly different lengths like a real hand.
-inline cv::Mat makeHand(int fingers, int fingerWidth = 22, int extraLength = 60,
-                        double spreadDeg = 70.0, cv::Point palm = {320, 320}) {
+// over `spread_deg` degrees, with slightly different lengths like a real hand.
+inline cv::Mat makeHand(int fingers,
+                        int finger_width = 22,
+                        int extra_length = 60,
+                        double spread_deg = 70.0,
+                        cv::Point palm = {320, 320}) {
     cv::Mat img = blankFrame();
     cv::ellipse(img, palm, cv::Size(85, 100), 0, 0, 360, kSkinBgr, cv::FILLED);
 
-    const int lengthOffset[] = {0, 10, 25, 10, -10};
+    const int length_offset[] = {0, 10, 25, 10, -10};
     for (int i = 0; i < fingers; ++i) {
         const double angle =
-            (fingers == 1) ? 0.0 : -spreadDeg / 2.0 + spreadDeg * i / (fingers - 1);
+            (fingers == 1) ? 0.0 : -spread_deg / 2.0 + spread_deg * i / (fingers - 1);
         const double rad = angle * CV_PI / 180.0;
-        const int length = 100 + extraLength + lengthOffset[i % 5];
+        const int length = 100 + extra_length + length_offset[i % 5];
         const cv::Point base(palm.x + static_cast<int>(40 * std::sin(rad)), palm.y - 40);
         const cv::Point tip(palm.x + static_cast<int>(length * std::sin(rad)),
                             palm.y - 40 - static_cast<int>(length * std::cos(rad)));
-        cv::line(img, base, tip, kSkinBgr, fingerWidth, cv::LINE_8);
+        cv::line(img, base, tip, kSkinBgr, finger_width, cv::LINE_8);
     }
     return img;
 }
+
+// Serves the given frames in order, then empty ones, like a camera that got unplugged.
+class FakeFrameSource : public gesture_detection::core::FrameSource {
+public:
+    explicit FakeFrameSource(std::vector<cv::Mat> frames, bool opened = true)
+        : frames_(std::move(frames)), opened_(opened) {}
+
+    bool isOpened() const override { return opened_; }
+    cv::Mat captureFrame() override {
+        return next_ < frames_.size() ? frames_[next_++] : cv::Mat();
+    }
+
+private:
+    std::vector<cv::Mat> frames_;
+    std::size_t next_ = 0;
+    bool opened_;
+};
 
 // A fresh directory under the system temp dir, removed on destruction.
 class TempDir {

@@ -13,21 +13,21 @@ class ConvexityDefectsTest : public ::testing::Test {
 protected:
     std::shared_ptr<HandDetector> hand_detector_ =
         std::make_shared<HandDetector>(kSkinLower, kSkinUpper);
-    ConvexityDefectsDetector detector_{hand_detector_};
+    ConvexityDefectsDetector detector_{hand_detector_, /*draw_debug_image=*/true};
 };
 
 }  // namespace
 
 TEST_F(ConvexityDefectsTest, EmptyFrameGivesNoGestureAndNoOutput) {
     const auto result = detector_.detect(cv::Mat());
-    EXPECT_EQ(result.gesture, Gesture::No_gesture);
+    EXPECT_EQ(result.gesture, Gesture::NoGesture);
     EXPECT_FALSE(result.hand_detected);
     EXPECT_TRUE(result.debug_image.empty());
 }
 
 TEST_F(ConvexityDefectsTest, FrameWithoutHandGivesNoGesture) {
     const auto result = detector_.detect(blankFrame());
-    EXPECT_EQ(result.gesture, Gesture::No_gesture);
+    EXPECT_EQ(result.gesture, Gesture::NoGesture);
     EXPECT_FALSE(result.hand_detected);
     // The (empty) mask is still returned for display
     ASSERT_FALSE(result.debug_image.empty());
@@ -36,7 +36,7 @@ TEST_F(ConvexityDefectsTest, FrameWithoutHandGivesNoGesture) {
 
 TEST_F(ConvexityDefectsTest, ClosedFistGivesNoGestureButHandDetected) {
     const auto result = detector_.detect(makeHand(0));
-    EXPECT_EQ(result.gesture, Gesture::No_gesture);
+    EXPECT_EQ(result.gesture, Gesture::NoGesture);
     EXPECT_TRUE(result.hand_detected);
 }
 
@@ -60,11 +60,19 @@ TEST_F(ConvexityDefectsTest, OutputIsAnnotatedColourImage) {
     EXPECT_GT(cv::countNonZero(red), 0);
 }
 
+TEST_F(ConvexityDefectsTest, NoDebugImageUnlessRequested) {
+    ConvexityDefectsDetector headless(hand_detector_);
+    const auto result = headless.detect(makeHand(3));
+    EXPECT_EQ(result.gesture, Gesture::Three);
+    EXPECT_TRUE(result.hand_detected);
+    EXPECT_TRUE(result.debug_image.empty());
+}
+
 TEST_F(ConvexityDefectsTest, HandThenEmptySceneResetsGesture) {
     // Regression: a stale contour from the previous frame used to be re-used
     ASSERT_EQ(detector_.detect(makeHand(4)).gesture, Gesture::Four);
     const auto result = detector_.detect(blankFrame());
-    EXPECT_EQ(result.gesture, Gesture::No_gesture);
+    EXPECT_EQ(result.gesture, Gesture::NoGesture);
     EXPECT_FALSE(result.hand_detected);
 }
 

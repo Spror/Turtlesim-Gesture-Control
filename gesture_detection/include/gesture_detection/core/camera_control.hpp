@@ -3,24 +3,19 @@
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
 #include <string>
+#include "gesture_detection/core/frame_source.hpp"
 
 namespace gesture_detection::core {
 
-class CameraControl {
+// Frames from cv::VideoCapture.
+class CameraControl : public FrameSource {
 public:
     explicit CameraControl(int index = 0) : camera_(index) {}
     // Video file, stream URL or image sequence (e.g. "frames/img_%03d.png")
     explicit CameraControl(const std::string& source) : camera_(source) {}
 
-    CameraControl(const CameraControl&) = delete;
-    CameraControl& operator=(const CameraControl&) = delete;
-    CameraControl(CameraControl&&) = delete;
-    CameraControl& operator=(CameraControl&&) = delete;
-    ~CameraControl() = default;
-
-    // Next frame, or an empty Mat when the source is closed or exhausted.
-    cv::Mat captureFrame();
-    bool isOpened() const;
+    bool isOpened() const override;
+    cv::Mat captureFrame() override;
 
 private:
     cv::VideoCapture camera_;

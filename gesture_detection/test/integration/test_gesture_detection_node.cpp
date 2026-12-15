@@ -10,7 +10,6 @@
 using namespace std::chrono_literals;
 using namespace test_utils;
 using gesture_detection::GestureDetectionNode;
-using gesture_detection::core::CameraControl;
 using GestureMsg = gesture_interfaces::msg::Gesture;
 
 // ---------------------------------------------------------------- node fixture
@@ -35,8 +34,8 @@ class GestureDetectionNodeTest : public ::testing::Test {
 protected:
     // A node fed with `frames`, plus a subscriber collecting everything it publishes.
     void start(const std::vector<cv::Mat>& frames) {
-        camera_ = std::make_shared<CameraControl>(writeImageSequence(dir_, frames));
-        node_ = std::make_shared<GestureDetectionNode>(headlessOptions(), camera_);
+        node_ = std::make_shared<GestureDetectionNode>(headlessOptions(),
+                                                       std::make_shared<FakeFrameSource>(frames));
         listener_ = std::make_shared<rclcpp::Node>("test_listener");
         sub_ = listener_->create_subscription<GestureMsg>(
             "gesture", 10, [this](const GestureMsg& msg) {
@@ -67,8 +66,6 @@ protected:
         if (listener_) executor_.remove_node(listener_);
     }
 
-    TempDir dir_;
-    std::shared_ptr<CameraControl> camera_;
     std::shared_ptr<GestureDetectionNode> node_;
     rclcpp::Node::SharedPtr listener_;
     rclcpp::Subscription<GestureMsg>::SharedPtr sub_;
@@ -82,8 +79,7 @@ protected:
 // ---------------------------------------------------------------- construction
 
 TEST(GestureDetectionNode, DeclaresParametersWithValues) {
-    TempDir dir;
-    auto camera = std::make_shared<CameraControl>(writeImageSequence(dir, {makeHand(1)}));
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{makeHand(1)});
     auto node = std::make_shared<GestureDetectionNode>(headlessOptions(), camera);
 
     EXPECT_EQ(node->get_parameter("lower_bound").as_integer_array(), toVec(kSkinLower));
@@ -93,8 +89,7 @@ TEST(GestureDetectionNode, DeclaresParametersWithValues) {
 }
 
 TEST(GestureDetectionNode, DefaultParameterValues) {
-    TempDir dir;
-    auto camera = std::make_shared<CameraControl>(writeImageSequence(dir, {makeHand(1)}));
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{makeHand(1)});
     auto node = std::make_shared<GestureDetectionNode>(rclcpp::NodeOptions(), camera);
 
     EXPECT_EQ(node->get_parameter("lower_bound").as_integer_array(),
@@ -105,8 +100,7 @@ TEST(GestureDetectionNode, DefaultParameterValues) {
 }
 
 TEST(GestureDetectionNode, InvalidLowerBoundAtStartupThrows) {
-    TempDir dir;
-    auto camera = std::make_shared<CameraControl>(writeImageSequence(dir, {makeHand(1)}));
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{makeHand(1)});
     const auto options = headlessOptions({{"lower_bound", std::vector<int64_t>{0, 0}}});
     try {
         GestureDetectionNode node(options, camera);
@@ -118,8 +112,7 @@ TEST(GestureDetectionNode, InvalidLowerBoundAtStartupThrows) {
 }
 
 TEST(GestureDetectionNode, InvalidUpperBoundAtStartupThrows) {
-    TempDir dir;
-    auto camera = std::make_shared<CameraControl>(writeImageSequence(dir, {makeHand(1)}));
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{makeHand(1)});
     const auto options = headlessOptions({{"upper_bound", std::vector<int64_t>{0, 0, 300}}});
     try {
         GestureDetectionNode node(options, camera);
@@ -130,7 +123,7 @@ TEST(GestureDetectionNode, InvalidUpperBoundAtStartupThrows) {
 }
 
 TEST(GestureDetectionNode, UnopenedCameraThrows) {
-    auto camera = std::make_shared<CameraControl>(std::string("/nonexistent/%03d.png"));
+    auto camera = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{}, /*opened=*/false);
     EXPECT_THROW(GestureDetectionNode(headlessOptions(), camera), std::runtime_error);
 }
 

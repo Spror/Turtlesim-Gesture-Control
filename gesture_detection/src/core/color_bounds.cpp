@@ -4,21 +4,20 @@
 
 namespace gesture_detection::core {
 
-std::optional<cv::Scalar> toColorBound(const std::vector<int64_t>& values, std::string& error) {
+ColorBoundResult toColorBound(const std::vector<int64_t>& values) {
     if (values.size() != 3) {
-        error = "expected exactly 3 values, got " + std::to_string(values.size());
-        return std::nullopt;
+        return {std::nullopt, "expected exactly 3 values, got " + std::to_string(values.size())};
     }
 
     const bool in_range = std::all_of(begin(values), end(values),
                                       [](const int64_t x) { return x >= 0 && x <= 255; });
     if (!in_range) {
-        error = "values must be in range [0, 255]";
-        return std::nullopt;
+        return {std::nullopt, "values must be in range [0, 255]"};
     }
 
-    return cv::Scalar(static_cast<double>(values[0]), static_cast<double>(values[1]),
-                      static_cast<double>(values[2]));
+    return {cv::Scalar(static_cast<double>(values[0]), static_cast<double>(values[1]),
+                       static_cast<double>(values[2])),
+            ""};
 }
 
 }  // namespace gesture_detection::core

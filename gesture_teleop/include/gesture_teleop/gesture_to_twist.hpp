@@ -12,7 +12,7 @@ namespace gesture_teleop {
 //   3 fingers                                         rotate right (clockwise)
 //   4 fingers                                         backward
 geometry_msgs::msg::Twist toTwist(const gesture_interfaces::msg::Gesture& gesture,
-                                  double linearSpeed,
-                                  double angularSpeed);
+                                  double linear_speed,
+                                  double angular_speed);
 
 }  // namespace gesture_teleop

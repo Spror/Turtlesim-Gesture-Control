@@ -8,16 +8,20 @@
 namespace gesture_detection::core {
 
 // Counts raised fingers from the convexity defects of the hand contour.
-// Stateless between frames apart from the shared HandDetector.
+// Stateless between frames.
 class ConvexityDefectsDetector : public GestureDetector {
 public:
-    explicit ConvexityDefectsDetector(std::shared_ptr<HandDetector> handDetector)
-        : handDetector_(std::move(handDetector)) {}
+    // The hand detector is shared so its colour bounds can be changed at runtime.
+    // `draw_debug_image` fills DetectionResult::debug_image, which costs time on every frame.
+    explicit ConvexityDefectsDetector(std::shared_ptr<const HandDetector> hand_detector,
+                                      bool draw_debug_image = false)
+        : hand_detector_(std::move(hand_detector)), draw_debug_image_(draw_debug_image) {}
 
     DetectionResult detect(const cv::Mat& frame) override;
 
 private:
-    std::shared_ptr<HandDetector> handDetector_;
+    std::shared_ptr<const HandDetector> hand_detector_;
+    bool draw_debug_image_;
 };
 
 }  // namespace gesture_detection::core

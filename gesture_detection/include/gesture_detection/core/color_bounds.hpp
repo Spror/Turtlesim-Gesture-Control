@@ -8,8 +8,14 @@
 
 namespace gesture_detection::core {
 
+// Either a bound, or the reason why there is none.
+struct ColorBoundResult {
+    std::optional<cv::Scalar> bound;
+    std::string error;  // empty when `bound` is set
+};
+
 // Converts a [c0, c1, c2] integer array into a cv::Scalar.
-// Returns std::nullopt (and fills `error`) when the size or any value is out of range [0, 255].
-std::optional<cv::Scalar> toColorBound(const std::vector<int64_t>& values, std::string& error);
+// Fails unless there are exactly 3 values, all in range [0, 255].
+ColorBoundResult toColorBound(const std::vector<int64_t>& values);
 
 }  // namespace gesture_detection::core

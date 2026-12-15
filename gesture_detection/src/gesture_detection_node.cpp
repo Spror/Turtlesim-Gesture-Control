@@ -6,6 +6,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include "gesture_detection/core/camera_control.hpp"
 #include "gesture_detection/core/color_bounds.hpp"
 #include "gesture_detection/core/convexity_defects_detector.hpp"
 
@@ -16,7 +18,7 @@ namespace gesture_detection {
 using core::toColorBound;
 
 GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
-                                           std::shared_ptr<core::CameraControl> camera)
+                                           std::shared_ptr<core::FrameSource> frame_source)
     : Node("gesture_detection", options) {
     declare_parameter<std::vector<int64_t>>("lower_bound", {0, 0, 0});
     declare_parameter<std::vector<int64_t>>("upper_bound", {255, 255, 255});
@@ -24,25 +26,25 @@ GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
     declare_parameter<bool>("show_debug_windows", true);
     show_debug_windows_ = get_parameter("show_debug_windows").as_bool();
 
-    std::string error;
-    const auto lower = toColorBound(get_parameter("lower_bound").as_integer_array(), error);
+    const auto [lower, lower_error] = toColorBound(get_parameter("lower_bound").as_integer_array());
     if (!lower) {
-        throw std::invalid_argument("Invalid 'lower_bound' parameter: " + error);
+        throw std::invalid_argument("Invalid 'lower_bound' parameter: " + lower_error);
     }
-    const auto upper = toColorBound(get_parameter("upper_bound").as_integer_array(), error);
+    const auto [upper, upper_error] = toColorBound(get_parameter("upper_bound").as_integer_array());
     if (!upper) {
-        throw std::invalid_argument("Invalid 'upper_bound' parameter: " + error);
+        throw std::invalid_argument("Invalid 'upper_bound' parameter: " + upper_error);
     }
 
-    camera_ = camera ? std::move(camera)
-                     : std::make_shared<core::CameraControl>(
-                           static_cast<int>(get_parameter("camera_index").as_int()));
-    if (!camera_->isOpened()) {
+    frame_source_ = frame_source ? std::move(frame_source)
+                                 : std::make_shared<core::CameraControl>(
+                                       static_cast<int>(get_parameter("camera_index").as_int()));
+    if (!frame_source_->isOpened()) {
         throw std::runtime_error("Camera opening failure");
     }
 
     hand_detector_ = std::make_shared<core::HandDetector>(*lower, *upper);
-    detector_ = std::make_unique<core::ConvexityDefectsDetector>(hand_detector_);
+    detector_ =
+        std::make_unique<core::ConvexityDefectsDetector>(hand_detector_, show_debug_windows_);
     publisher_ = create_publisher<gesture_interfaces::msg::Gesture>("gesture", 10);
 
     param_callback_ = add_on_set_parameters_callback(
@@ -59,7 +61,7 @@ GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
 }
 
 void GestureDetectionNode::processFrame() {
-    const auto frame = camera_->captureFrame();
+    const auto frame = frame_source_->captureFrame();
     if (frame.empty()) {
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "Frame is empty, skipping");
         return;
@@ -104,8 +106,7 @@ rcl_interfaces::msg::SetParametersResult GestureDetectionNode::parametersCallbac
             return result;
         }
 
-        std::string error;
-        auto bound = toColorBound(param.as_integer_array(), error);
+        const auto [bound, error] = toColorBound(param.as_integer_array());
         if (!bound) {
             result.successful = false;
             result.reason = "Invalid '" + name + "': " + error;

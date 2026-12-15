@@ -18,15 +18,15 @@ TEST(PointDistance, Euclidean) {
     EXPECT_DOUBLE_EQ(pointDistance({-2, -2}, {-2, -2}), 0.0);
 }
 
-// ---------------------------------------------------------------- calculateMedian (mean)
+// ---------------------------------------------------------------- calculateMean
 
-TEST(CalculateMedian, SinglePointIsItself) {
-    EXPECT_EQ(calculateMedian({{5, 7}}), cv::Point(5, 7));
+TEST(CalculateMean, SinglePointIsItself) {
+    EXPECT_EQ(calculateMean({{5, 7}}), cv::Point(5, 7));
 }
 
-TEST(CalculateMedian, ReturnsMeanOfPoints) {
-    EXPECT_EQ(calculateMedian({{0, 0}, {10, 20}}), cv::Point(5, 10));
-    EXPECT_EQ(calculateMedian({{0, 0}, {3, 3}, {6, 6}}), cv::Point(3, 3));
+TEST(CalculateMean, ReturnsMeanOfPoints) {
+    EXPECT_EQ(calculateMean({{0, 0}, {10, 20}}), cv::Point(5, 10));
+    EXPECT_EQ(calculateMean({{0, 0}, {3, 3}, {6, 6}}), cv::Point(3, 3));
 }
 
 // ---------------------------------------------------------------- findClosestOnX
@@ -34,14 +34,14 @@ TEST(CalculateMedian, ReturnsMeanOfPoints) {
 TEST(FindClosestOnX, ReturnsTwoClosestInOrder) {
     // Regression: partial_sort used to place only the first element,
     // so the second result was not the second-closest point.
-    const pointsVec points{{100, 0}, {12, 0}, {50, 0}, {9, 0}, {30, 0}};
+    const Points points{{100, 0}, {12, 0}, {50, 0}, {9, 0}, {30, 0}};
     const auto closest = findClosestOnX(points, {10, 0});
     EXPECT_EQ(closest[0], cv::Point(9, 0));
     EXPECT_EQ(closest[1], cv::Point(12, 0));
 }
 
 TEST(FindClosestOnX, UsesOnlyXDistance) {
-    const pointsVec points{{10, 1000}, {40, 0}, {13, -500}};
+    const Points points{{10, 1000}, {40, 0}, {13, -500}};
     const auto closest = findClosestOnX(points, {11, 0});
     EXPECT_EQ(closest[0], cv::Point(10, 1000));
     EXPECT_EQ(closest[1], cv::Point(13, -500));
@@ -55,78 +55,78 @@ TEST(FindClosestOnX, WorksWithExactlyTwoPoints) {
 }
 
 TEST(FindClosestOnX, FewerThanTwoPointsReturnsDefaults) {
-    const closestPointsArr empty{};
+    const ClosestPoints empty{};
     EXPECT_EQ(findClosestOnX({}, {0, 0}), empty);
     EXPECT_EQ(findClosestOnX({{5, 5}}, {0, 0}), empty);
 }
 
 TEST(FindClosestOnX, EqualDistancesAreHandled) {
     // Regression: a `<=` comparator broke strict weak ordering (undefined behaviour).
-    const pointsVec points(50, cv::Point(10, 0));
+    const Points points(50, cv::Point(10, 0));
     const auto closest = findClosestOnX(points, {0, 0});
     EXPECT_EQ(closest[0], cv::Point(10, 0));
     EXPECT_EQ(closest[1], cv::Point(10, 0));
 }
 
 TEST(FindClosestOnX, DoesNotModifyInput) {
-    const pointsVec points{{3, 0}, {1, 0}, {2, 0}};
-    const pointsVec copy = points;
+    const Points points{{3, 0}, {1, 0}, {2, 0}};
+    const Points copy = points;
     findClosestOnX(points, {0, 0});
     EXPECT_EQ(points, copy);
 }
 
-// ---------------------------------------------------------------- reducePointsToMedians
+// ---------------------------------------------------------------- reducePointsToMeans
 
-TEST(ReducePointsToMedians, MergesConsecutiveNeighbours) {
-    pointsVec points{{0, 0}, {2, 0}, {100, 0}, {104, 0}, {300, 0}};
-    reducePointsToMedians(points, 10.0);
-    EXPECT_EQ(points, (pointsVec{{1, 0}, {102, 0}, {300, 0}}));
+TEST(ReducePointsToMeans, MergesConsecutiveNeighbours) {
+    Points points{{0, 0}, {2, 0}, {100, 0}, {104, 0}, {300, 0}};
+    reducePointsToMeans(points, 10.0);
+    EXPECT_EQ(points, (Points{{1, 0}, {102, 0}, {300, 0}}));
 }
 
-TEST(ReducePointsToMedians, ChainsThroughLastPointOfGroup) {
+TEST(ReducePointsToMeans, ChainsThroughLastPointOfGroup) {
     // Each point is compared with the previous one, so a chain of close points merges
-    pointsVec points{{0, 0}, {8, 0}, {16, 0}};
-    reducePointsToMedians(points, 10.0);
-    EXPECT_EQ(points, (pointsVec{{8, 0}}));
+    Points points{{0, 0}, {8, 0}, {16, 0}};
+    reducePointsToMeans(points, 10.0);
+    EXPECT_EQ(points, (Points{{8, 0}}));
 }
 
-TEST(ReducePointsToMedians, FarApartPointsStay) {
-    pointsVec points{{0, 0}, {50, 0}, {100, 0}};
-    const pointsVec expected = points;
-    reducePointsToMedians(points, 10.0);
+TEST(ReducePointsToMeans, FarApartPointsStay) {
+    Points points{{0, 0}, {50, 0}, {100, 0}};
+    const Points expected = points;
+    reducePointsToMeans(points, 10.0);
     EXPECT_EQ(points, expected);
 }
 
-TEST(ReducePointsToMedians, EmptyInputOrNonPositiveDistanceIsNoOp) {
-    pointsVec empty;
-    reducePointsToMedians(empty, 10.0);
+TEST(ReducePointsToMeans, EmptyInputOrNonPositiveDistanceIsNoOp) {
+    Points empty;
+    reducePointsToMeans(empty, 10.0);
     EXPECT_TRUE(empty.empty());
 
-    pointsVec points{{0, 0}, {1, 0}};
-    const pointsVec expected = points;
-    reducePointsToMedians(points, 0.0);
+    Points points{{0, 0}, {1, 0}};
+    const Points expected = points;
+    reducePointsToMeans(points, 0.0);
     EXPECT_EQ(points, expected);
-    reducePointsToMedians(points, -5.0);
+    reducePointsToMeans(points, -5.0);
     EXPECT_EQ(points, expected);
 }
 
 // ---------------------------------------------------------------- compressPointsByDistance
 
 TEST(CompressPointsByDistance, KeepsFirstOfCloseGroup) {
-    pointsVec points{{0, 0}, {3, 0}, {50, 0}, {0, 4}, {52, 1}};
+    Points points{{0, 0}, {3, 0}, {50, 0}, {0, 4}, {52, 1}};
     compressPointsByDistance(points, 10.0);
-    EXPECT_EQ(points, (pointsVec{{0, 0}, {50, 0}}));
+    EXPECT_EQ(points, (Points{{0, 0}, {50, 0}}));
 }
 
 TEST(CompressPointsByDistance, ComparesAgainstAllKeptPoints) {
-    // Unlike reducePointsToMedians, non-consecutive duplicates are removed too
-    pointsVec points{{0, 0}, {100, 0}, {1, 1}};
+    // Unlike reducePointsToMeans, non-consecutive duplicates are removed too
+    Points points{{0, 0}, {100, 0}, {1, 1}};
     compressPointsByDistance(points, 10.0);
-    EXPECT_EQ(points, (pointsVec{{0, 0}, {100, 0}}));
+    EXPECT_EQ(points, (Points{{0, 0}, {100, 0}}));
 }
 
 TEST(CompressPointsByDistance, EmptyInput) {
-    pointsVec points;
+    Points points;
     compressPointsByDistance(points, 10.0);
     EXPECT_TRUE(points.empty());
 }
@@ -165,10 +165,10 @@ TEST(ToGesture, MapsOneToFive) {
 }
 
 TEST(ToGesture, OutOfRangeIsNoGesture) {
-    EXPECT_EQ(toGesture(0), Gesture::No_gesture);
-    EXPECT_EQ(toGesture(6), Gesture::No_gesture);
-    EXPECT_EQ(toGesture(-1), Gesture::No_gesture);
-    EXPECT_EQ(toGesture(1000), Gesture::No_gesture);
+    EXPECT_EQ(toGesture(0), Gesture::NoGesture);
+    EXPECT_EQ(toGesture(6), Gesture::NoGesture);
+    EXPECT_EQ(toGesture(-1), Gesture::NoGesture);
+    EXPECT_EQ(toGesture(1000), Gesture::NoGesture);
 }
 
 TEST(ToGesture, EnumValuesMatchFingerCount) {

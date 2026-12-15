@@ -11,10 +11,10 @@ namespace {
 rcl_interfaces::msg::ParameterDescriptor rangeDescriptor(const std::string& description,
                                                          double from,
                                                          double to,
-                                                         bool readOnly = false) {
+                                                         bool read_only = false) {
     rcl_interfaces::msg::ParameterDescriptor descriptor;
     descriptor.description = description;
-    descriptor.read_only = readOnly;
+    descriptor.read_only = read_only;
     rcl_interfaces::msg::FloatingPointRange range;
     range.from_value = from;
     range.to_value = to;

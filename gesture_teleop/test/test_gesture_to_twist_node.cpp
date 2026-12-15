@@ -45,9 +45,9 @@ protected:
         spinUntil([] { return false; }, duration);
     }
 
-    void sendGesture(uint8_t fingers, bool handDetected = true) {
+    void sendGesture(uint8_t fingers, bool hand_detected = true) {
         GestureMsg msg;
-        msg.hand_detected = handDetected;
+        msg.hand_detected = hand_detected;
         msg.fingers = fingers;
         pub_->publish(msg);
     }
@@ -91,7 +91,7 @@ TEST_F(GestureToTwistNodeTest, PublishesCommandForGesture) {
 
 TEST_F(GestureToTwistNodeTest, NoHandMeansStop) {
     start({{"gesture_timeout", 2.0}});
-    sendGesture(1, /*handDetected=*/false);
+    sendGesture(1, /*hand_detected=*/false);
     spinUntil([this] { return !received_.empty(); });
     ASSERT_FALSE(received_.empty());
     EXPECT_TRUE(isStop(received_.back()));
