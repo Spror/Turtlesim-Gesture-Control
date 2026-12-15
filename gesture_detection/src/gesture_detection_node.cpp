@@ -1,0 +1,131 @@
+#include "gesture_detection/gesture_detection_node.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <opencv2/highgui.hpp>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include "gesture_detection/core/color_bounds.hpp"
+#include "gesture_detection/core/convexity_defects_detector.hpp"
+
+using namespace std::chrono_literals;
+
+namespace gesture_detection {
+
+using core::toColorBound;
+
+GestureDetectionNode::GestureDetectionNode(const rclcpp::NodeOptions& options,
+                                           std::shared_ptr<core::CameraControl> camera)
+    : Node("gesture_detection", options) {
+    declare_parameter<std::vector<int64_t>>("lower_bound", {0, 0, 0});
+    declare_parameter<std::vector<int64_t>>("upper_bound", {255, 255, 255});
+    declare_parameter<int64_t>("camera_index", 0);
+    declare_parameter<bool>("show_debug_windows", true);
+    show_debug_windows_ = get_parameter("show_debug_windows").as_bool();
+
+    std::string error;
+    const auto lower = toColorBound(get_parameter("lower_bound").as_integer_array(), error);
+    if (!lower) {
+        throw std::invalid_argument("Invalid 'lower_bound' parameter: " + error);
+    }
+    const auto upper = toColorBound(get_parameter("upper_bound").as_integer_array(), error);
+    if (!upper) {
+        throw std::invalid_argument("Invalid 'upper_bound' parameter: " + error);
+    }
+
+    camera_ = camera ? std::move(camera)
+                     : std::make_shared<core::CameraControl>(
+                           static_cast<int>(get_parameter("camera_index").as_int()));
+    if (!camera_->isOpened()) {
+        throw std::runtime_error("Camera opening failure");
+    }
+
+    hand_detector_ = std::make_shared<core::HandDetector>(*lower, *upper);
+    detector_ = std::make_unique<core::ConvexityDefectsDetector>(hand_detector_);
+    publisher_ = create_publisher<gesture_interfaces::msg::Gesture>("gesture", 10);
+
+    param_callback_ = add_on_set_parameters_callback(
+        [this](const std::vector<rclcpp::Parameter>& parameters) {
+            return parametersCallback(parameters);
+        });
+
+    RCLCPP_INFO(get_logger(), "Initial lower_bound: [%.0f, %.0f, %.0f]", (*lower)[0],
+                (*lower)[1], (*lower)[2]);
+    RCLCPP_INFO(get_logger(), "Initial upper_bound: [%.0f, %.0f, %.0f]", (*upper)[0],
+                (*upper)[1], (*upper)[2]);
+
+    timer_ = create_wall_timer(20ms, [this] { processFrame(); });
+}
+
+void GestureDetectionNode::processFrame() {
+    const auto frame = camera_->captureFrame();
+    if (frame.empty()) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "Frame is empty, skipping");
+        return;
+    }
+
+    const auto result = detector_->detect(frame);
+
+    gesture_interfaces::msg::Gesture message;
+    message.header.stamp = now();
+    message.hand_detected = result.hand_detected;
+    message.fingers = static_cast<uint8_t>(result.gesture);
+    RCLCPP_DEBUG(get_logger(), "Publishing: fingers=%u hand=%d",
+                 static_cast<unsigned>(message.fingers), message.hand_detected);
+    publisher_->publish(message);
+
+    if (show_debug_windows_) {
+        cv::imshow("Camera view", frame);
+        if (!result.debug_image.empty()) {
+            cv::imshow("Processed view", result.debug_image);
+        }
+        cv::waitKey(1);
+    }
+}
+
+rcl_interfaces::msg::SetParametersResult GestureDetectionNode::parametersCallback(
+    const std::vector<rclcpp::Parameter>& parameters) {
+    rcl_interfaces::msg::SetParametersResult result;
+    result.successful = true;
+
+    // Validate everything first so a rejected batch leaves the node unchanged.
+    std::optional<cv::Scalar> new_lower;
+    std::optional<cv::Scalar> new_upper;
+
+    for (const auto& param : parameters) {
+        const auto& name = param.get_name();
+        if (name != "lower_bound" && name != "upper_bound") {
+            continue;  // not ours (e.g. use_sim_time) - let rclcpp handle it
+        }
+        if (param.get_type() != rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY) {
+            result.successful = false;
+            result.reason = "'" + name + "' must be an integer array";
+            return result;
+        }
+
+        std::string error;
+        auto bound = toColorBound(param.as_integer_array(), error);
+        if (!bound) {
+            result.successful = false;
+            result.reason = "Invalid '" + name + "': " + error;
+            return result;
+        }
+        (name == "lower_bound" ? new_lower : new_upper) = bound;
+    }
+
+    if (new_lower) {
+        hand_detector_->setLowerBound(*new_lower);
+        RCLCPP_INFO(get_logger(), "Updated lower_bound [%.0f, %.0f, %.0f]", (*new_lower)[0],
+                    (*new_lower)[1], (*new_lower)[2]);
+    }
+    if (new_upper) {
+        hand_detector_->setUpperBound(*new_upper);
+        RCLCPP_INFO(get_logger(), "Updated upper_bound [%.0f, %.0f, %.0f]", (*new_upper)[0],
+                    (*new_upper)[1], (*new_upper)[2]);
+    }
+
+    return result;
+}
+
+}  // namespace gesture_detection

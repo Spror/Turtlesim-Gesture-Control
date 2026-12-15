@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+
+# colcon
+build/
+install/
+log/
+
+# IDE
+.vscode/
+.idea/
+compile_commands.json

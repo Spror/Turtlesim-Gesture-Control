@@ -6,37 +6,64 @@ This project controls the **Turtlesim** simulation in **ROS2** with **hand gestu
 
 ### Key Features
 - **Gesture Recognition with OpenCV:** skin-colour segmentation in YCrCb plus convex-hull / convexity-defect analysis to count raised fingers in real time.
-- **ROS2 Communication:** the finger count is published on `gesture_topic` (`std_msgs/UInt8`) and converted to `geometry_msgs/Twist` on `/turtle1/cmd_vel`.
+- **ROS2 Communication:** gestures are published as `gesture_interfaces/msg/Gesture` and converted to `geometry_msgs/Twist` on `/turtle1/cmd_vel`.
 - **Safety watchdog:** if no gesture arrives for `gesture_timeout` seconds (detector crashed, camera lost), the turtle is stopped.
-- **Modular Design:** gesture recognition and command conversion are separate nodes, so the detector can drive any robot that accepts `Twist`.
+- **Modular Design:** detection and teleoperation are separate packages, so the detector can drive any robot that accepts `Twist`.
 
 ### Technologies
 - **C++17** and **ROS2** (tested on Jazzy)
 - **OpenCV 4** for hand detection
 - **Turtlesim** as the simulation environment
 
+## Repository layout
+
+The repository is a colcon workspace `src` folder with four packages:
+
+```
+├── gesture_interfaces/   messages: msg/Gesture.msg
+├── gesture_detection/    camera -> Gesture (OpenCV + rclcpp)
+│   ├── include/gesture_detection/core/   detection algorithms, OpenCV only, no ROS
+│   ├── include/gesture_detection/        ROS node wrapper
+│   ├── config/gesture_detection.yaml     default parameters (skin bounds)
+│   ├── scripts/camera_filter.py          interactive skin-colour calibration
+│   └── test/{unit,integration}/
+├── gesture_teleop/       Gesture -> Twist (rclcpp only, no OpenCV)
+│   └── config/gesture_teleop.yaml
+├── gesture_bringup/      launch files
+└── .clang-format  .clang-tidy  .github/workflows/ci.yml
+```
+
 ## Architecture
 
 ```
-camera ──> gesture_detection ──(gesture_topic: UInt8)──> gesture_to_twist ──(/turtle1/cmd_vel: Twist)──> turtlesim
+camera ──> gesture_detection ──(gesture: gesture_interfaces/Gesture)──> gesture_to_twist ──(/turtle1/cmd_vel: Twist)──> turtlesim
 ```
+
+`gesture_interfaces/msg/Gesture`:
+
+| Field           | Type              | Meaning                                         |
+|-----------------|-------------------|-------------------------------------------------|
+| `header`        | `std_msgs/Header` | stamp of the processed frame                    |
+| `hand_detected` | `bool`            | `false`: no hand in view                        |
+| `fingers`       | `uint8`           | raised fingers `0..MAX_FINGERS` (0 + hand = fist) |
 
 ## Gesture mapping
 
-| Fingers | Gesture              | Command                     |
-|---------|----------------------|-----------------------------|
-| 0       | no hand / fist       | stop                        |
-| 1       | one finger           | forward (`linear_speed`)    |
-| 2       | two fingers          | rotate left (`angular_speed`) |
-| 3       | three fingers        | rotate right                |
-| 4       | four fingers         | backward                    |
-| 5       | open palm            | stop                        |
+| Hand                  | Command                        |
+|-----------------------|--------------------------------|
+| no hand               | stop                           |
+| fist (0 fingers)      | stop                           |
+| 1 finger              | forward (`linear_speed`)       |
+| 2 fingers             | rotate left (`angular_speed`)  |
+| 3 fingers             | rotate right                   |
+| 4 fingers             | backward                       |
+| open palm (5 fingers) | stop                           |
 
 ## Build
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-colcon build --packages-select gesture_detection
+colcon build
 source install/setup.bash
 ```
 
@@ -45,44 +72,58 @@ source install/setup.bash
 Everything at once (turtlesim + both nodes):
 
 ```bash
-ros2 launch gesture_detection turtlesim_gesture_control.launch.py camera_index:=0
+ros2 launch gesture_bringup turtlesim_gesture_control.launch.py camera_index:=0
 ```
 
-Launch arguments: `camera_index`, `show_debug_windows`, `linear_speed`, `angular_speed`.
+Launch arguments: `camera_index`, `show_debug_windows`, `detection_params` (YAML file), `teleop_params` (YAML file).
 
 Or the nodes one by one:
 
 ```bash
 ros2 run turtlesim turtlesim_node
-ros2 run gesture_detection gesture_detection --ros-args -p camera_index:=0
-ros2 run gesture_detection gesture_to_twist --ros-args -r cmd_vel:=/turtle1/cmd_vel
+ros2 run gesture_detection gesture_detection --ros-args \
+    --params-file $(ros2 pkg prefix gesture_detection)/share/gesture_detection/config/gesture_detection.yaml
+ros2 run gesture_teleop gesture_to_twist --ros-args -r cmd_vel:=/turtle1/cmd_vel
+```
+
+### Calibrating skin colour
+
+```bash
+pip install dearpygui
+ros2 run gesture_detection camera_filter.py
+```
+
+Move the sliders until only the hand stays visible, then put the values into
+`lower_bound` / `upper_bound` of your detection parameter file, or set them live:
+
+```bash
+ros2 param set /gesture_detection lower_bound "[0, 133, 77]"
 ```
 
 ## Parameters
 
 ### `gesture_detection`
 
-| Name                 | Type      | Default           | Description                               |
-|----------------------|-----------|-------------------|-------------------------------------------|
-| `lower_bound`        | int[3]    | `[0, 0, 0]`       | Lower YCrCb skin bound (runtime-settable) |
-| `upper_bound`        | int[3]    | `[255, 255, 255]` | Upper YCrCb skin bound (runtime-settable) |
-| `camera_index`       | int       | `0`               | OpenCV camera index                       |
-| `show_debug_windows` | bool      | `true`            | Show OpenCV preview windows               |
-
-Use `scripts/Camera_Filter.py` to find skin bounds for your camera and lighting.
+| Name                 | Type   | Node default      | `config/` value    | Description                               |
+|----------------------|--------|-------------------|--------------------|-------------------------------------------|
+| `lower_bound`        | int[3] | `[0, 0, 0]`       | `[0, 133, 77]`     | Lower YCrCb skin bound (runtime-settable) |
+| `upper_bound`        | int[3] | `[255, 255, 255]` | `[255, 173, 127]`  | Upper YCrCb skin bound (runtime-settable) |
+| `camera_index`       | int    | `0`               | `0`                | OpenCV camera index                       |
+| `show_debug_windows` | bool   | `true`            | `true`             | Show OpenCV preview windows               |
 
 ### `gesture_to_twist`
 
-| Name              | Type   | Default | Range       | Description                                 |
-|-------------------|--------|---------|-------------|---------------------------------------------|
-| `linear_speed`    | double | `2.0`   | 0 – 10      | Forward/backward speed [m/s]                |
-| `angular_speed`   | double | `1.5`   | 0 – 10      | Rotation speed [rad/s]                      |
-| `gesture_timeout` | double | `0.5`   | 0.05 – 10   | Stop when no gesture arrives for this long [s] |
-| `publish_rate`    | double | `10.0`  | 1 – 100     | `cmd_vel` publish rate [Hz] (read-only)     |
+| Name              | Type   | Default | Range      | Description                                    |
+|-------------------|--------|---------|------------|------------------------------------------------|
+| `linear_speed`    | double | `2.0`   | 0 – 10     | Forward/backward speed [m/s]                   |
+| `angular_speed`   | double | `1.5`   | 0 – 10     | Rotation speed [rad/s]                         |
+| `gesture_timeout` | double | `0.5`   | 0.05 – 10  | Stop when no gesture arrives for this long [s] |
+| `publish_rate`    | double | `10.0`  | 1 – 100    | `cmd_vel` publish rate [Hz] (read-only)        |
 
-## Tests
+## Development
 
 ```bash
-colcon test --packages-select gesture_detection
-colcon test-result --verbose
+colcon test && colcon test-result --verbose               # unit + integration tests, linters
+clang-format -i $(git ls-files '*.cpp' '*.hpp')           # format
+clang-tidy -p build/gesture_detection gesture_detection/src/core/*.cpp   # static analysis
 ```
