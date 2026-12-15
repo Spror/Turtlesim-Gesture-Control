@@ -4,4 +4,5 @@ gesture_to_twist:
     linear_speed: 2.0      # [m/s], 0..10
     angular_speed: 1.5     # [rad/s], 0..10
     gesture_timeout: 0.5   # [s] stop when no gesture arrives for this long
+    confirmation_frames: 3  # identical frames needed to accept a moving gesture, 1..30
     publish_rate: 10.0     # [Hz] read-only

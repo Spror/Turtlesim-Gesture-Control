@@ -29,4 +29,8 @@ geometry_msgs::msg::Twist toTwist(const gesture_interfaces::msg::Gesture& gestur
     return twist;
 }
 
+bool isStop(const gesture_interfaces::msg::Gesture& gesture) {
+    return toTwist(gesture, 1.0, 1.0) == geometry_msgs::msg::Twist{};
+}
+
 }  // namespace gesture_teleop

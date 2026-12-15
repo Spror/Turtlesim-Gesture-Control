@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <vector>
 #include "gesture_teleop/gesture_to_twist.hpp"
 
 using geometry_msgs::msg::Twist;
@@ -38,6 +39,16 @@ TEST(ToTwist, FistAndOpenPalmStop) {
 TEST(ToTwist, OutOfRangeCountStops) {
     EXPECT_TRUE(isStop(toTwist(hand(6), 2.0, 1.5)));
     EXPECT_TRUE(isStop(toTwist(hand(255), 2.0, 1.5)));
+}
+
+TEST(IsStop, MatchesTheMapping) {
+    EXPECT_TRUE(gesture_teleop::isStop(Gesture{}));
+    for (const uint8_t fingers : std::vector<uint8_t>{0, 5, 6}) {
+        EXPECT_TRUE(gesture_teleop::isStop(hand(fingers))) << "fingers=" << int{fingers};
+    }
+    for (const uint8_t fingers : std::vector<uint8_t>{1, 2, 3, 4}) {
+        EXPECT_FALSE(gesture_teleop::isStop(hand(fingers))) << "fingers=" << int{fingers};
+    }
 }
 
 TEST(ToTwist, ForwardAndBackward) {
