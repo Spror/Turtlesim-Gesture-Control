@@ -5,7 +5,8 @@
 This project controls the **Turtlesim** simulation in **ROS2** with **hand gestures** captured by a camera. **OpenCV** counts the raised fingers in each frame, and the count is translated into `geometry_msgs/Twist` movement commands for the turtle, so no keyboard is needed.
 
 ### Key Features
-- **Gesture Recognition with OpenCV:** skin-colour segmentation in YCrCb plus convex-hull / convexity-defect analysis to count raised fingers in real time.
+- **Gesture Recognition with OpenCV:** MediaPipe neural networks, run by OpenCV's DNN module, find 21 hand joints, from which raised fingers are counted in real time. No calibration needed.
+- **Lightweight alternative:** skin-colour segmentation in YCrCb plus convexity-defect analysis, selected with the `detector` parameter.
 - **ROS2 Communication:** gestures are published as `gesture_interfaces/msg/Gesture` and converted to `geometry_msgs/Twist` on `/turtle1/cmd_vel`.
 - **Safety watchdog:** if no gesture arrives for `gesture_timeout` seconds (detector crashed, camera lost), the turtle is stopped.
 - **Gesture filtering:** a moving gesture must be seen in several consecutive frames before the turtle reacts; stop gestures act immediately.
@@ -25,7 +26,8 @@ The repository is a colcon workspace `src` folder with four packages:
 ├── gesture_detection/    camera -> Gesture (OpenCV + rclcpp)
 │   ├── include/gesture_detection/core/   detection algorithms, OpenCV only, no ROS
 │   ├── include/gesture_detection/        ROS node wrapper
-│   ├── config/gesture_detection.yaml     default parameters (skin bounds)
+│   ├── config/gesture_detection.yaml     default parameters
+│   ├── models/                           neural networks (ONNX), their origin and licence
 │   ├── scripts/camera_filter.py          interactive skin-colour calibration
 │   └── test/{unit,integration}/
 ├── gesture_teleop/       Gesture -> Twist (rclcpp only, no OpenCV)
@@ -60,6 +62,36 @@ camera ──> gesture_detection ──(gesture: gesture_interfaces/Gesture)─�
 | 4 fingers             | backward                       |
 | open palm (5 fingers) | stop                           |
 
+A thumb alone counts as a fist, because it often sticks out of one and a fist must stop the turtle.
+
+## Detectors
+
+The `detector` parameter selects how fingers are counted:
+
+| | `landmarks` (default) | `convexity_defects` |
+|---|---|---|
+| Method | palm detection network, then hand joint network | shape of the largest skin-coloured area |
+| Calibration | none | skin colour, see below |
+| Hand orientation | any | fingers up |
+| Face or other skin in view | ignored | may be taken for the hand |
+
+On 220 photos of people in rooms ([HaGRID](https://github.com/hukenovs/hagrid)), `landmarks` counted the fingers correctly in about 80%. Small, distant hands caused most errors.
+
+Limits of `landmarks`:
+
+- **One hand is followed.** With several in view, any of them may be chosen, also one hanging at your side. Leave the others out with `region_of_interest`; the camera preview shows it as a green rectangle. For example, to use only the right half of the image:
+  ```bash
+  ros2 param set /gesture_detection region_of_interest "[0.5, 0.0, 0.5, 1.0]"
+  ```
+- **Spread the thumb for an open palm.** With the thumb against the palm it is 4 fingers: backward, not stop.
+- **Very small, dark or blurred hands** are missed or miscounted.
+
+Limits of `convexity_defects`:
+
+- **Keep your face and other skin out of the searched area** with `region_of_interest`. A face larger than the hand is taken for the hand.
+- **Hold the hand upright.** Tilted by about 45° or upside down, fingers are miscounted.
+- **Skin-coloured backgrounds and changing light** disturb the segmentation; recalibrate when they change (see below).
+
 ## Build
 
 ```bash
@@ -76,8 +108,8 @@ Everything at once (turtlesim + both nodes):
 ros2 launch gesture_bringup turtlesim_gesture_control.launch.py camera_index:=0
 ```
 
-Launch arguments: `camera_index`, `show_debug_windows`, `detection_params` (YAML file), `teleop_params` (YAML file).
-`camera_index` and `show_debug_windows` override the values from `detection_params` only when given.
+Launch arguments: `detector`, `camera_index`, `show_debug_windows`, `detection_params` (YAML file), `teleop_params` (YAML file).
+`detector`, `camera_index` and `show_debug_windows` override the values from `detection_params` only when given.
 
 Or the nodes one by one:
 
@@ -90,9 +122,11 @@ ros2 run gesture_teleop gesture_to_twist --ros-args -r cmd_vel:=/turtle1/cmd_vel
 
 ### Calibrating skin colour
 
+Only needed for `detector:=convexity_defects`.
+
 ```bash
 pip install dearpygui
-ros2 run gesture_detection camera_filter.py
+ros2 run gesture_detection camera_filter.py --camera-index 0
 ```
 
 Move the sliders until only the hand stays visible, then put the values into
@@ -108,8 +142,10 @@ ros2 param set /gesture_detection lower_bound "[0, 133, 77]"
 
 | Name                 | Type   | Node default      | `config/` value    | Description                               |
 |----------------------|--------|-------------------|--------------------|-------------------------------------------|
-| `lower_bound`        | int[3] | `[0, 0, 0]`       | `[0, 135, 77]`     | Lower YCrCb skin bound (runtime-settable) |
-| `upper_bound`        | int[3] | `[255, 255, 255]` | `[255, 173, 127]`  | Upper YCrCb skin bound (runtime-settable) |
+| `detector`           | string | `landmarks`       | `landmarks`        | `landmarks` or `convexity_defects` (read-only) |
+| `lower_bound`        | int[3] | `[0, 0, 0]`       | `[0, 135, 77]`     | Lower YCrCb skin bound, `convexity_defects` only (runtime-settable) |
+| `upper_bound`        | int[3] | `[255, 255, 255]` | `[255, 173, 127]`  | Upper YCrCb skin bound, `convexity_defects` only (runtime-settable) |
+| `region_of_interest` | double[4] | `[0.0, 0.0, 1.0, 1.0]` | same as default | Part of the frame searched for a hand: `[x, y, width, height]` as fractions of the frame (runtime-settable) |
 | `camera_index`       | int    | `0`               | `0`                | OpenCV camera index                       |
 | `show_debug_windows` | bool   | `true`            | `true`             | Show OpenCV preview windows               |
 

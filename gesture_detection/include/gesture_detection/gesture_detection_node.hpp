@@ -3,6 +3,8 @@
 #include <memory>
 #include <vector>
 #include <gesture_interfaces/msg/gesture.hpp>
+#include <opencv2/core.hpp>
+#include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include "gesture_detection/core/frame_source.hpp"
 #include "gesture_detection/core/gesture_detector.hpp"
@@ -25,6 +27,7 @@ private:
         const std::vector<rclcpp::Parameter>& parameters);
 
     bool show_debug_windows_;
+    cv::Rect2d region_of_interest_;  // only this part of a frame is searched for a hand
 
     std::shared_ptr<core::FrameSource> frame_source_;
     std::shared_ptr<core::HandDetector> hand_detector_;

@@ -9,7 +9,9 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <depend>ament_index_cpp</depend>
   <depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend>
   <depend>gesture_interfaces</depend>
   <depend>libopencv-dev</depend>
 
