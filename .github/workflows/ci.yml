@@ -23,3 +23,28 @@ jobs:
             gesture_detection
             gesture_teleop
             gesture_bringup
+
+  thread-sanitizer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ pkg-config libgtest-dev libopencv-dev
+
+      - name: Build the frame grabber test
+        run: |
+          g++ -std=c++17 -g -O1 -fsanitize=thread -pthread \
+            -Igesture_detection/include $(pkg-config --cflags opencv4) \
+            gesture_detection/src/core/frame_grabber.cpp \
+            gesture_detection/test/unit/test_frame_grabber.cpp \
+            -lgtest_main -lgtest -lopencv_core -o test_frame_grabber_tsan
+
+      - name: Run it
+        run: |
+          # ThreadSanitizer cannot start with the kernel's default address randomisation
+          sudo sysctl vm.mmap_rnd_bits=28
+          ./test_frame_grabber_tsan --gtest_repeat=20

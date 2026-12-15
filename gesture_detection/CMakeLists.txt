@@ -29,6 +29,7 @@ find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(gesture_interfaces REQUIRED)
+find_package(Threads REQUIRED)
 find_package(OpenCV 4 REQUIRED COMPONENTS core dnn imgproc imgcodecs highgui videoio)
 
 # Shared warning flags for every target of this package
@@ -43,6 +44,7 @@ target_compile_options(${PROJECT_NAME}_warnings INTERFACE
 add_library(${PROJECT_NAME}_core
   src/core/camera_control.cpp
   src/core/color_bounds.cpp
+  src/core/frame_grabber.cpp
   src/core/hand_detector.cpp
   src/core/point_utils.cpp
   src/core/region_of_interest.cpp
@@ -58,7 +60,7 @@ target_include_directories(${PROJECT_NAME}_core PUBLIC
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
 target_link_libraries(${PROJECT_NAME}_core
-  PUBLIC ${OpenCV_LIBS}
+  PUBLIC ${OpenCV_LIBS} Threads::Threads
   PRIVATE $<BUILD_INTERFACE:${PROJECT_NAME}_warnings>
 )
 
@@ -116,7 +118,7 @@ install(
 )
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(ament_index_cpp rclcpp rcl_interfaces gesture_interfaces OpenCV)
+ament_export_dependencies(ament_index_cpp rclcpp rcl_interfaces gesture_interfaces OpenCV Threads)
 
 # ---------------------------------------------------------------------------
 # Tests / linters
@@ -140,6 +142,7 @@ if(BUILD_TESTING)
       test_hand_detector
       test_convexity_defects
       test_camera_control
+      test_frame_grabber
       test_hand_region
       test_finger_counter
       test_landmark_detector)

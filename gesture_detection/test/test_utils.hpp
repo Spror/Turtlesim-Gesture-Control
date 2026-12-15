@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
 #include <opencv2/opencv.hpp>
 #include <random>
 #include <string>
@@ -51,6 +52,7 @@ inline cv::Mat makeHand(int fingers,
 }
 
 // Serves the given frames in order, then empty ones, like a camera that got unplugged.
+// Frames may be added while another thread reads.
 class FakeFrameSource : public gesture_detection::core::FrameSource {
 public:
     explicit FakeFrameSource(std::vector<cv::Mat> frames, bool opened = true)
@@ -58,10 +60,16 @@ public:
 
     bool isOpened() const override { return opened_; }
     cv::Mat captureFrame() override {
+        const std::lock_guard lock(mutex_);
         return next_ < frames_.size() ? frames_[next_++] : cv::Mat();
+    }
+    void addFrame(const cv::Mat& frame) {
+        const std::lock_guard lock(mutex_);
+        frames_.push_back(frame);
     }
 
 private:
+    std::mutex mutex_;  // guards frames_ and next_
     std::vector<cv::Mat> frames_;
     std::size_t next_ = 0;
     bool opened_;

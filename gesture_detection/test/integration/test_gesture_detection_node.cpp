@@ -3,6 +3,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 #include "gesture_detection/gesture_detection_node.hpp"
 #include "test_utils.hpp"
@@ -33,15 +34,16 @@ rclcpp::NodeOptions headlessOptions(std::vector<rclcpp::Parameter> extra = {}) {
 
 class GestureDetectionNodeTest : public ::testing::Test {
 protected:
-    // A node fed with `frames`, plus a subscriber collecting everything it publishes.
-    void start(const std::vector<cv::Mat>& frames) {
-        node_ = std::make_shared<GestureDetectionNode>(headlessOptions(),
-                                                       std::make_shared<FakeFrameSource>(frames));
+    // A node whose camera shows `frame`, plus a subscriber collecting everything it publishes.
+    void start(const cv::Mat& frame) {
+        camera_ = std::make_shared<FakeFrameSource>(std::vector<cv::Mat>{frame});
+        node_ = std::make_shared<GestureDetectionNode>(headlessOptions(), camera_);
         listener_ = std::make_shared<rclcpp::Node>("test_listener");
         sub_ = listener_->create_subscription<GestureMsg>(
             "gesture", 10, [this](const GestureMsg& msg) {
                 received_.push_back(msg.fingers);
                 hand_detected_.push_back(msg.hand_detected);
+                stamps_.emplace_back(msg.header.stamp);
             });
         executor_.add_node(node_);
         executor_.add_node(listener_);
@@ -53,6 +55,14 @@ protected:
         while (received_.size() < count && std::chrono::steady_clock::now() < deadline) {
             executor_.spin_some(10ms);
         }
+    }
+
+    // Shows the next frame and waits for its result. One at a time, because the node
+    // skips frames that it has no time for.
+    void showFrame(const cv::Mat& frame) {
+        const size_t count = received_.size() + 1;
+        camera_->addFrame(frame);
+        spinUntilReceived(count);
     }
 
     void spinFor(std::chrono::milliseconds duration) {
@@ -69,12 +79,14 @@ protected:
             executor_.remove_node(listener_);
     }
 
+    std::shared_ptr<FakeFrameSource> camera_;
     std::shared_ptr<GestureDetectionNode> node_;
     rclcpp::Node::SharedPtr listener_;
     rclcpp::Subscription<GestureMsg>::SharedPtr sub_;
     rclcpp::executors::SingleThreadedExecutor executor_;
     std::vector<uint8_t> received_;  // fingers
     std::vector<bool> hand_detected_;
+    std::vector<rclcpp::Time> stamps_;
 };
 
 }  // namespace
@@ -166,15 +178,18 @@ TEST(GestureDetectionNode, UnknownDetectorThrows) {
 // ---------------------------------------------------------------- publishing
 
 TEST_F(GestureDetectionNodeTest, PublishesFingerCountForEachFrame) {
-    start({makeHand(1), makeHand(3), makeHand(5), makeHand(0), makeHand(2)});
-    spinUntilReceived(5);
+    start(makeHand(1));
+    spinUntilReceived(1);
+    for (const int fingers : {3, 5, 0, 2}) {
+        showFrame(makeHand(fingers));
+    }
     EXPECT_EQ(received_, (std::vector<uint8_t>{1, 3, 5, 0, 2}));
     // The fist (0 fingers) is still a detected hand
     EXPECT_EQ(hand_detected_, (std::vector<bool>{true, true, true, true, true}));
 }
 
 TEST_F(GestureDetectionNodeTest, EmptySceneIsNotAHand) {
-    start({blankFrame()});
+    start(blankFrame());
     spinUntilReceived(1);
     ASSERT_EQ(received_.size(), 1u);
     EXPECT_EQ(received_[0], 0);
@@ -183,16 +198,27 @@ TEST_F(GestureDetectionNodeTest, EmptySceneIsNotAHand) {
 
 TEST_F(GestureDetectionNodeTest, StopsPublishingWhenFramesRunOut) {
     // Regression: an empty frame used to reach cv::imshow and crash the node
-    start({makeHand(4)});
+    start(makeHand(4));
     spinUntilReceived(1);
-    spinFor(200ms);  // ~10 timer ticks, all with empty frames
+    spinFor(200ms);  // many timer ticks without a new frame
     EXPECT_EQ(received_, (std::vector<uint8_t>{4}));
+}
+
+TEST_F(GestureDetectionNodeTest, StampIsTheCaptureTime) {
+    start(makeHand(1));
+    const auto before = node_->now();
+    std::this_thread::sleep_for(300ms);  // captured meanwhile, but processed only afterwards
+    const auto after = node_->now();
+    spinUntilReceived(1);
+    ASSERT_EQ(stamps_.size(), 1u);
+    EXPECT_LT(stamps_[0].nanoseconds(), after.nanoseconds());
+    EXPECT_LT(stamps_[0] - before, rclcpp::Duration(200ms));
 }
 
 // ---------------------------------------------------------------- runtime parameters
 
 TEST_F(GestureDetectionNodeTest, ValidBoundUpdateIsApplied) {
-    start({makeHand(2), makeHand(2)});
+    start(makeHand(2));
     spinUntilReceived(1);
     ASSERT_EQ(received_.back(), 2);
 
@@ -202,13 +228,13 @@ TEST_F(GestureDetectionNodeTest, ValidBoundUpdateIsApplied) {
     EXPECT_EQ(node_->get_parameter("lower_bound").as_integer_array(),
               (std::vector<int64_t>{0, 200, 0}));
 
-    spinUntilReceived(2);
+    showFrame(makeHand(2));
     ASSERT_EQ(received_.size(), 2u);
     EXPECT_EQ(received_.back(), 0);
 }
 
 TEST_F(GestureDetectionNodeTest, ValidUpperBoundUpdateIsApplied) {
-    start({makeHand(2), makeHand(2)});
+    start(makeHand(2));
     spinUntilReceived(1);
     ASSERT_EQ(received_.back(), 2);
 
@@ -216,13 +242,13 @@ TEST_F(GestureDetectionNodeTest, ValidUpperBoundUpdateIsApplied) {
     const auto result = node_->set_parameter({"upper_bound", std::vector<int64_t>{100, 255, 255}});
     EXPECT_TRUE(result.successful) << result.reason;
 
-    spinUntilReceived(2);
+    showFrame(makeHand(2));
     ASSERT_EQ(received_.size(), 2u);
     EXPECT_EQ(received_.back(), 0);
 }
 
 TEST_F(GestureDetectionNodeTest, InvalidBoundUpdateIsRejected) {
-    start({makeHand(1)});
+    start(makeHand(1));
 
     auto result = node_->set_parameter({"lower_bound", std::vector<int64_t>{1, 2}});
     EXPECT_FALSE(result.successful);
@@ -238,14 +264,14 @@ TEST_F(GestureDetectionNodeTest, InvalidBoundUpdateIsRejected) {
 }
 
 TEST_F(GestureDetectionNodeTest, WrongParameterTypeIsRejected) {
-    start({makeHand(1)});
+    start(makeHand(1));
     const auto result = node_->set_parameter({"lower_bound", std::string("0,0,0")});
     EXPECT_FALSE(result.successful);
     EXPECT_EQ(node_->get_parameter("lower_bound").as_integer_array(), toVec(kSkinLower));
 }
 
 TEST_F(GestureDetectionNodeTest, BatchWithOneInvalidValueChangesNothing) {
-    start({makeHand(1)});
+    start(makeHand(1));
     const auto result = node_->set_parameters_atomically({
         {"lower_bound", std::vector<int64_t>{10, 10, 10}},
         {"upper_bound", std::vector<int64_t>{0, 0, 999}},
@@ -258,7 +284,7 @@ TEST_F(GestureDetectionNodeTest, RegionOfInterestKeepsTheFaceOut) {
     // A face larger than the hand wins over it unless the region leaves it out
     cv::Mat frame = makeHand(3, 22, 60, 70.0, {480, 330});
     cv::ellipse(frame, {140, 200}, {120, 160}, 0, 0, 360, kSkinBgr, cv::FILLED);
-    start({frame, frame});
+    start(frame);
     spinUntilReceived(1);
     ASSERT_EQ(received_.back(), 0);
 
@@ -266,13 +292,13 @@ TEST_F(GestureDetectionNodeTest, RegionOfInterestKeepsTheFaceOut) {
         node_->set_parameter({"region_of_interest", std::vector<double>{0.5, 0.0, 0.5, 1.0}});
     EXPECT_TRUE(result.successful) << result.reason;
 
-    spinUntilReceived(2);
+    showFrame(frame);
     ASSERT_EQ(received_.size(), 2u);
     EXPECT_EQ(received_.back(), 3);
 }
 
 TEST_F(GestureDetectionNodeTest, InvalidRegionOfInterestUpdateIsRejected) {
-    start({makeHand(1)});
+    start(makeHand(1));
     auto result =
         node_->set_parameter({"region_of_interest", std::vector<double>{0.6, 0.0, 0.5, 1.0}});
     EXPECT_FALSE(result.successful);
@@ -284,7 +310,7 @@ TEST_F(GestureDetectionNodeTest, InvalidRegionOfInterestUpdateIsRejected) {
 
 TEST_F(GestureDetectionNodeTest, UnrelatedParametersAreAccepted) {
     // Regression: every parameter except the bounds used to be rejected
-    start({makeHand(1)});
+    start(makeHand(1));
     const auto result = node_->set_parameter({"use_sim_time", false});
     EXPECT_TRUE(result.successful) << result.reason;
 }

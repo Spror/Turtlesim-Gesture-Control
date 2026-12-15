@@ -42,11 +42,13 @@ The repository is a colcon workspace `src` folder with four packages:
 camera ──> gesture_detection ──(gesture: gesture_interfaces/Gesture)──> gesture_to_twist ──(/turtle1/cmd_vel: Twist)──> turtlesim
 ```
 
+`gesture_detection` reads the camera on a separate thread (`core::FrameGrabber`), because a camera read blocks until the next frame is ready. Only the newest frame is kept: if detection is slower than the camera, older frames are dropped, so the turtle never reacts to a backlog of old gestures.
+
 `gesture_interfaces/msg/Gesture`:
 
 | Field           | Type              | Meaning                                         |
 |-----------------|-------------------|-------------------------------------------------|
-| `header`        | `std_msgs/Header` | stamp of the processed frame                    |
+| `header`        | `std_msgs/Header` | stamp: when the frame was captured              |
 | `hand_detected` | `bool`            | `false`: no hand in view                        |
 | `fingers`       | `uint8`           | raised fingers `0..MAX_FINGERS` (0 + hand = fist) |
 
@@ -165,4 +167,14 @@ ros2 param set /gesture_detection lower_bound "[0, 133, 77]"
 colcon test && colcon test-result --verbose               # unit + integration tests, linters
 clang-format -i $(git ls-files '*.cpp' '*.hpp')           # format
 clang-tidy -p build/gesture_detection gesture_detection/src/core/*.cpp   # static analysis
+```
+
+The capture thread is also tested with ThreadSanitizer. ROS is left out, because its libraries are not built for it:
+
+```bash
+g++ -std=c++17 -g -O1 -fsanitize=thread -pthread -Igesture_detection/include \
+    $(pkg-config --cflags opencv4) \
+    gesture_detection/src/core/frame_grabber.cpp gesture_detection/test/unit/test_frame_grabber.cpp \
+    -lgtest_main -lgtest -lopencv_core -o /tmp/test_frame_grabber_tsan
+/tmp/test_frame_grabber_tsan
 ```
