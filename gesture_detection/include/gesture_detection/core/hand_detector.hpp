@@ -11,6 +11,7 @@ struct HandDetection {
 };
 
 // Segments the hand as the largest skin-coloured blob, using YCrCb colour bounds.
+// Blobs covering less than 1% of the frame are ignored.
 class HandDetector {
 public:
     HandDetector(const cv::Scalar& lower_bound, const cv::Scalar& upper_bound);

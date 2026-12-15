@@ -34,6 +34,15 @@ TEST_F(ConvexityDefectsTest, FrameWithoutHandGivesNoGesture) {
     EXPECT_EQ(cv::countNonZero(result.debug_image), 0);
 }
 
+TEST_F(ConvexityDefectsTest, SmallSkinColouredBlobIsNotAHand) {
+    cv::Mat frame = blankFrame();
+    cv::rectangle(frame, cv::Rect(100, 100, 20, 20), kSkinBgr, cv::FILLED);
+
+    const auto result = detector_.detect(frame);
+    EXPECT_EQ(result.gesture, Gesture::NoGesture);
+    EXPECT_FALSE(result.hand_detected);
+}
+
 TEST_F(ConvexityDefectsTest, ClosedFistGivesNoGestureButHandDetected) {
     const auto result = detector_.detect(makeHand(0));
     EXPECT_EQ(result.gesture, Gesture::NoGesture);

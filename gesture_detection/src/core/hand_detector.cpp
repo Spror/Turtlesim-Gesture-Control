@@ -8,15 +8,19 @@ namespace gesture_detection::core {
 
 namespace {
 
+// Smaller blobs are noise or background, not a hand. Fraction of the frame area, so it
+// does not depend on the camera resolution (1% of 640x480 is about 55x55 px).
+constexpr double kMinHandAreaFraction = 0.01;
+
 HandDetection extractLargestBlob(const cv::Mat& skin_mask) {
     std::vector<std::vector<cv::Point>> contours;
     cv::findContours(skin_mask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
 
     int largest_index = -1;
-    double max_area = 0;
+    double max_area = kMinHandAreaFraction * static_cast<double>(skin_mask.total());
     for (std::size_t i = 0; i < contours.size(); ++i) {
         const double area = cv::contourArea(contours[i]);
-        if (area > max_area) {
+        if (area >= max_area) {
             max_area = area;
             largest_index = static_cast<int>(i);
         }

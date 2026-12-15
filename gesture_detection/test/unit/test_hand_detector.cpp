@@ -67,6 +67,27 @@ TEST(HandDetector, RemovesSpeckleNoise) {
     EXPECT_TRUE(contour.empty());
 }
 
+TEST(HandDetector, IgnoresBlobsTooSmallToBeAHand) {
+    // Regression: any blob that survived the erosion used to count as a hand
+    for (const int size : {5, 20, 40}) {
+        cv::Mat frame = blankFrame();
+        cv::rectangle(frame, cv::Rect(100, 100, size, size), kSkinBgr, cv::FILLED);
+
+        const auto [mask, contour] = makeDetector().detectHand(frame);
+
+        EXPECT_EQ(cv::countNonZero(mask), 0) << "blob size " << size;
+        EXPECT_TRUE(contour.empty()) << "blob size " << size;
+    }
+}
+
+TEST(HandDetector, MinimumHandSizeScalesWithResolution) {
+    // The same 40x40 px blob is too small at 640x480 but hand-sized at 320x240
+    cv::Mat frame(kHeight / 2, kWidth / 2, CV_8UC3, kBackgroundBgr);
+    cv::rectangle(frame, cv::Rect(100, 100, 40, 40), kSkinBgr, cv::FILLED);
+
+    EXPECT_FALSE(makeDetector().detectHand(frame).contour.empty());
+}
+
 TEST(HandDetector, ContourIsClearedWhenHandDisappears) {
     // Regression: the previous frame's contour used to be returned for a frame without a hand.
     const auto detector = makeDetector();
