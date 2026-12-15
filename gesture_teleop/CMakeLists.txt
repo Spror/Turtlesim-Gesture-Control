@@ -27,6 +27,7 @@ target_compile_options(${PROJECT_NAME}_warnings INTERFACE
 # Library: gesture -> Twist mapping + node
 # ---------------------------------------------------------------------------
 add_library(${PROJECT_NAME}_lib
+  src/gesture_filter.cpp
   src/gesture_to_twist.cpp
   src/gesture_to_twist_node.cpp
 )
@@ -88,6 +89,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_gesture_to_twist test/test_gesture_to_twist.cpp)
   target_link_libraries(test_gesture_to_twist ${PROJECT_NAME}_lib)
+
+  ament_add_gtest(test_gesture_filter test/test_gesture_filter.cpp)
+  target_link_libraries(test_gesture_filter ${PROJECT_NAME}_lib)
 
   # Needs rclcpp::init(), so it brings its own main()
   ament_add_gtest(test_gesture_to_twist_node test/test_gesture_to_twist_node.cpp

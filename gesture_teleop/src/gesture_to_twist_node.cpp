@@ -1,6 +1,7 @@
 #include "gesture_teleop/gesture_to_twist_node.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include "gesture_teleop/gesture_to_twist.hpp"
 
@@ -23,6 +24,19 @@ rcl_interfaces::msg::ParameterDescriptor rangeDescriptor(const std::string& desc
     return descriptor;
 }
 
+rcl_interfaces::msg::ParameterDescriptor rangeDescriptor(const std::string& description,
+                                                         int64_t from,
+                                                         int64_t to) {
+    rcl_interfaces::msg::ParameterDescriptor descriptor;
+    descriptor.description = description;
+    rcl_interfaces::msg::IntegerRange range;
+    range.from_value = from;
+    range.to_value = to;
+    range.step = 1;
+    descriptor.integer_range.push_back(range);
+    return descriptor;
+}
+
 }  // namespace
 
 GestureToTwistNode::GestureToTwistNode(const rclcpp::NodeOptions& options)
@@ -38,7 +52,13 @@ GestureToTwistNode::GestureToTwistNode(const rclcpp::NodeOptions& options)
     const double rate_hz = declare_parameter<double>(
         "publish_rate", 10.0, rangeDescriptor("cmd_vel publish rate [Hz]", 1.0, 100.0, true));
 
+    const auto confirmation_frames = declare_parameter<int64_t>(
+        "confirmation_frames", 3,
+        rangeDescriptor("Identical frames needed to accept a moving gesture; 1: no filtering",
+                        int64_t{1}, int64_t{30}));
+
     gesture_timeout_ = std::chrono::duration<double>(timeout_s);
+    filter_.setConfirmationFrames(static_cast<int>(confirmation_frames));
 
     publisher_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     subscription_ = create_subscription<gesture_interfaces::msg::Gesture>(
@@ -53,16 +73,20 @@ GestureToTwistNode::GestureToTwistNode(const rclcpp::NodeOptions& options)
                                [this] { publishCommand(); });
 
     RCLCPP_INFO(get_logger(),
-                "linear_speed=%.2f angular_speed=%.2f gesture_timeout=%.2fs publish_rate=%.1fHz",
-                linear_speed_, angular_speed_, timeout_s, rate_hz);
+                "linear_speed=%.2f angular_speed=%.2f gesture_timeout=%.2fs publish_rate=%.1fHz "
+                "confirmation_frames=%d",
+                linear_speed_, angular_speed_, timeout_s, rate_hz,
+                static_cast<int>(confirmation_frames));
 }
 
 void GestureToTwistNode::onGesture(const gesture_interfaces::msg::Gesture& msg) {
-    if (msg.fingers != last_gesture_.fingers || msg.hand_detected != last_gesture_.hand_detected) {
+    const auto gesture = filter_.update(msg);
+    if (gesture.fingers != last_gesture_.fingers ||
+        gesture.hand_detected != last_gesture_.hand_detected) {
         RCLCPP_DEBUG(get_logger(), "Gesture changed: fingers=%u hand=%d",
-                     static_cast<unsigned>(msg.fingers), msg.hand_detected);
+                     static_cast<unsigned>(gesture.fingers), gesture.hand_detected);
     }
-    last_gesture_ = msg;
+    last_gesture_ = gesture;
     last_gesture_time_ = std::chrono::steady_clock::now();
 
     if (!active_) {
@@ -78,6 +102,7 @@ void GestureToTwistNode::publishCommand() {
 
     if (std::chrono::steady_clock::now() - last_gesture_time_ > gesture_timeout_) {
         active_ = false;
+        filter_.reset();
         last_gesture_ = gesture_interfaces::msg::Gesture{};
         publisher_->publish(geometry_msgs::msg::Twist{});
         RCLCPP_WARN(get_logger(), "No gesture for %.2fs, stopping", gesture_timeout_.count());
@@ -96,10 +121,12 @@ void GestureToTwistNode::onParametersSet(const std::vector<rclcpp::Parameter>& p
             angular_speed_ = param.as_double();
         } else if (name == "gesture_timeout") {
             gesture_timeout_ = std::chrono::duration<double>(param.as_double());
+        } else if (name == "confirmation_frames") {
+            filter_.setConfirmationFrames(static_cast<int>(param.as_int()));
         } else {
             continue;
         }
-        RCLCPP_INFO(get_logger(), "Updated %s = %.2f", name.c_str(), param.as_double());
+        RCLCPP_INFO(get_logger(), "Updated %s = %s", name.c_str(), param.value_to_string().c_str());
     }
 }
 

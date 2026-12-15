@@ -15,4 +15,7 @@ geometry_msgs::msg::Twist toTwist(const gesture_interfaces::msg::Gesture& gestur
                                   double linear_speed,
                                   double angular_speed);
 
+// True when the mapping above turns the gesture into a stop.
+bool isStop(const gesture_interfaces::msg::Gesture& gesture);
+
 }  // namespace gesture_teleop

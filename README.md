@@ -8,6 +8,7 @@ This project controls the **Turtlesim** simulation in **ROS2** with **hand gestu
 - **Gesture Recognition with OpenCV:** skin-colour segmentation in YCrCb plus convex-hull / convexity-defect analysis to count raised fingers in real time.
 - **ROS2 Communication:** gestures are published as `gesture_interfaces/msg/Gesture` and converted to `geometry_msgs/Twist` on `/turtle1/cmd_vel`.
 - **Safety watchdog:** if no gesture arrives for `gesture_timeout` seconds (detector crashed, camera lost), the turtle is stopped.
+- **Gesture filtering:** a moving gesture must be seen in several consecutive frames before the turtle reacts; stop gestures act immediately.
 - **Modular Design:** detection and teleoperation are separate packages, so the detector can drive any robot that accepts `Twist`.
 
 ### Technologies
@@ -114,12 +115,13 @@ ros2 param set /gesture_detection lower_bound "[0, 133, 77]"
 
 ### `gesture_to_twist`
 
-| Name              | Type   | Default | Range      | Description                                    |
-|-------------------|--------|---------|------------|------------------------------------------------|
-| `linear_speed`    | double | `2.0`   | 0 – 10     | Forward/backward speed [m/s]                   |
-| `angular_speed`   | double | `1.5`   | 0 – 10     | Rotation speed [rad/s]                         |
-| `gesture_timeout` | double | `0.5`   | 0.05 – 10  | Stop when no gesture arrives for this long [s] |
-| `publish_rate`    | double | `10.0`  | 1 – 100    | `cmd_vel` publish rate [Hz] (read-only)        |
+| Name                  | Type   | Default | Range     | Description                                                                         |
+|-----------------------|--------|---------|-----------|-------------------------------------------------------------------------------------|
+| `linear_speed`        | double | `2.0`   | 0 – 10    | Forward/backward speed [m/s]                                                        |
+| `angular_speed`       | double | `1.5`   | 0 – 10    | Rotation speed [rad/s]                                                              |
+| `gesture_timeout`     | double | `0.5`   | 0.05 – 10 | Stop when no gesture arrives for this long [s]                                      |
+| `confirmation_frames` | int    | `3`     | 1 – 30    | Identical frames in a row needed to accept a moving gesture; `1` disables filtering |
+| `publish_rate`        | double | `10.0`  | 1 – 100   | `cmd_vel` publish rate [Hz] (read-only)                                             |
 
 ## Development
 

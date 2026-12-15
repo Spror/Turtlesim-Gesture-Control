@@ -18,7 +18,9 @@ bool isStop(const Twist& t) {
 
 class GestureToTwistNodeTest : public ::testing::Test {
 protected:
-    void start(std::vector<rclcpp::Parameter> params = {}) {
+    // Filtering is off by default so that a single gesture is enough to move.
+    void start(std::vector<rclcpp::Parameter> params = {}, int confirmation_frames = 1) {
+        params.emplace_back("confirmation_frames", confirmation_frames);
         node_ = std::make_shared<GestureToTwistNode>(
             rclcpp::NodeOptions().parameter_overrides(std::move(params)));
         helper_ = std::make_shared<rclcpp::Node>("test_helper");
@@ -73,6 +75,40 @@ TEST_F(GestureToTwistNodeTest, DefaultParameters) {
     EXPECT_DOUBLE_EQ(node_->get_parameter("angular_speed").as_double(), 1.5);
     EXPECT_DOUBLE_EQ(node_->get_parameter("gesture_timeout").as_double(), 0.5);
     EXPECT_DOUBLE_EQ(node_->get_parameter("publish_rate").as_double(), 10.0);
+    EXPECT_EQ(GestureToTwistNode().get_parameter("confirmation_frames").as_int(), 3);
+}
+
+TEST_F(GestureToTwistNodeTest, MisreadFrameDoesNotMoveTheRobot) {
+    start({{"gesture_timeout", 2.0}, {"publish_rate", 50.0}}, /*confirmation_frames=*/3);
+    sendGesture(1);
+    spinFor(200ms);
+    ASSERT_FALSE(received_.empty());
+    EXPECT_TRUE(isStop(received_.back()));  // not confirmed yet
+
+    sendGesture(1);
+    sendGesture(1);
+    spinUntil([this] { return !isStop(received_.back()); });
+    EXPECT_DOUBLE_EQ(received_.back().linear.x, 2.0);
+
+    sendGesture(2);  // misread
+    spinFor(200ms);
+    EXPECT_DOUBLE_EQ(received_.back().linear.x, 2.0);
+    EXPECT_DOUBLE_EQ(received_.back().angular.z, 0.0);
+
+    sendGesture(0);  // stopping needs no confirmation
+    spinUntil([this] { return isStop(received_.back()); }, 1s);
+    EXPECT_TRUE(isStop(received_.back()));
+}
+
+TEST_F(GestureToTwistNodeTest, RuntimeConfirmationFramesUpdate) {
+    start({{"gesture_timeout", 2.0}}, /*confirmation_frames=*/30);
+    ASSERT_TRUE(node_->set_parameter({"confirmation_frames", 1}).successful);
+    EXPECT_FALSE(node_->set_parameter({"confirmation_frames", 0}).successful);
+
+    sendGesture(1);
+    spinUntil([this] { return !received_.empty(); });
+    ASSERT_FALSE(received_.empty());
+    EXPECT_DOUBLE_EQ(received_.back().linear.x, 2.0);
 }
 
 TEST_F(GestureToTwistNodeTest, SilentUntilFirstGesture) {
